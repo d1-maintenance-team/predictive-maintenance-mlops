@@ -23,6 +23,8 @@ dist/
 # Project outputs
 models/
 mlruns/
+artifacts/
+data/*.txt
 data/raw/*
 data/processed/*
 data/features/*
