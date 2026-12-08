@@ -17,13 +17,18 @@ from ml.common.labels import USEFUL_SENSORS
 from ml.lstm.predict import LSTMInferenceBundle
 
 ARTIFACT_DIR = Path(os.getenv("LSTM_ARTIFACT_DIR", "artifacts/lstm"))
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
+MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_lstm@production")
+PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
 WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
 CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if (ARTIFACT_DIR / "config.json").exists():
+    try:
         _load_bundle()
+    except Exception as exc:
+        print(f"[FastAPI] Startup model load deferred: {exc}")
     yield
 
 
@@ -48,7 +53,12 @@ _stats = {
 def _load_bundle() -> LSTMInferenceBundle:
     global _bundle
     with _lock:
-        _bundle = LSTMInferenceBundle(artifact_dir=ARTIFACT_DIR)
+        _bundle = LSTMInferenceBundle.from_mlflow_or_local(
+            mlflow_uri=MLFLOW_TRACKING_URI,
+            model_uri=MLFLOW_MODEL_URI,
+            fallback_dir=ARTIFACT_DIR,
+            prefer_mlflow=PREFER_MLFLOW,
+        )
         return _bundle
 
 
@@ -113,7 +123,8 @@ def health() -> dict:
             "window_size": bundle.config.get("window_size"),
             "rul_cap": bundle.config.get("rul_cap"),
             "n_folds_loaded": len(bundle.models),
-            "artifact_dir": str(ARTIFACT_DIR),
+            "source": bundle.source,
+            "artifact_dir": str(bundle.artifact_dir),
         }
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Model not ready: {exc}") from exc
@@ -182,6 +193,7 @@ def reload_model() -> dict:
             "model_type": bundle.config.get("model_type"),
             "window_size": bundle.config.get("window_size"),
             "n_folds_loaded": len(bundle.models),
+            "source": bundle.source,
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Reload failed: {exc}") from exc

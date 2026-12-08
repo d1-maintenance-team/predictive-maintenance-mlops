@@ -19,6 +19,7 @@ from ml.common.windowing import create_engine_windows, create_test_last_windows
 from ml.lstm.dataset import SequenceRULDataset
 from ml.lstm.evaluate import compute_metrics, save_evaluation_plots
 from ml.lstm.model import RUL_LSTM
+from ml.lstm.predict import register_bundle_in_mlflow
 
 
 def set_seed(seed: int = 42) -> None:
@@ -140,38 +141,20 @@ def train_single_fold(
 
 def log_to_mlflow(
     config: dict,
-    val_metrics: dict[str, float],
-    test_metrics: dict[str, float],
     artifact_dir: Path,
-    rep_model: nn.Module,
-    input_example: np.ndarray,
     tracking_uri: str,
-) -> None:
+) -> str | None:
     try:
-        import mlflow
-        import mlflow.pytorch
-
-        mlflow.set_tracking_uri(tracking_uri)
-        mlflow.set_experiment("D1-FD001-RUL")
         run_name = f"conv_bilstm_k{config['n_folds']}_h{config['hidden_size']}_w{config['window_size']}"
-        with mlflow.start_run(run_name=run_name):
-            mlflow.log_params(config)
-            mlflow.log_metrics({f"val_{k}": v for k, v in val_metrics.items()})
-            mlflow.log_metrics({f"test_{k}": v for k, v in test_metrics.items()})
-            for fname in ["config.json", "pred_vs_true.png", "error_distribution.png"]:
-                fpath = artifact_dir / fname
-                if fpath.exists():
-                    mlflow.log_artifact(str(fpath))
-            model_cpu = rep_model.to("cpu").eval()
-            mlflow.pytorch.log_model(
-                model_cpu,
-                name="model",
-                input_example=input_example,
-                registered_model_name="fd001_rul_lstm",
-            )
-        print(f"[MLflow] Logged and registered run '{run_name}' to {tracking_uri}")
+        return register_bundle_in_mlflow(
+            artifact_dir=artifact_dir,
+            tracking_uri=tracking_uri,
+            run_name=run_name,
+            set_production_alias=False,
+        )
     except Exception as exc:
         print(f"[MLflow] Skipped logging ({exc})")
+        return None
 
 
 def train_lstm(args: argparse.Namespace) -> dict[str, float]:
@@ -186,11 +169,19 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     art_dir.mkdir(parents=True, exist_ok=True)
 
     engine_ids = np.sort(train_df["engine_id"].unique())
+    cutoff = int(getattr(args, "train_cutoff", 80))
     if args.n_folds == 1:
-        folds = [(engine_ids[engine_ids <= 80], engine_ids[engine_ids > 80])]
+        folds = [(engine_ids[engine_ids <= cutoff], engine_ids[engine_ids > cutoff])]
     else:
-        kf = KFold(n_splits=args.n_folds, shuffle=True, random_state=args.seed)
-        folds = [(engine_ids[tr_idx], engine_ids[va_idx]) for tr_idx, va_idx in kf.split(engine_ids)]
+        held_out = engine_ids[engine_ids > 200]
+        if len(held_out) > 0:
+            # Drift-adapted staging mode: keep held_out strictly for validation across folds
+            pool = engine_ids[engine_ids <= 200]
+            kf = KFold(n_splits=args.n_folds, shuffle=True, random_state=args.seed)
+            folds = [(pool[tr_idx], held_out) for tr_idx, _ in kf.split(pool)]
+        else:
+            kf = KFold(n_splits=args.n_folds, shuffle=True, random_state=args.seed)
+            folds = [(engine_ids[tr_idx], engine_ids[va_idx]) for tr_idx, va_idx in kf.split(engine_ids)]
 
     all_y_val, all_val_pred, fold_test_preds = [], [], []
     best_single_rmse = float("inf")
@@ -266,8 +257,8 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     )
     print("Published FD001 Ref: Zheng et al. (IEEE 2017) LSTM = 16.14 RMSE | Li et al. (2018) CNN = 12.61 RMSE")
 
-    if not args.no_mlflow and rep_model is not None and rep_example is not None:
-        log_to_mlflow(config, val_metrics, test_metrics, art_dir, rep_model, rep_example, args.mlflow_uri)
+    if not args.no_mlflow:
+        log_to_mlflow(config, art_dir, args.mlflow_uri)
 
     return {"val": val_metrics, "test": test_metrics}
 

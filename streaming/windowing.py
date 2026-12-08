@@ -1,4 +1,4 @@
-"""Per-engine event-time rolling buffer solving out-of-order and delayed Kafka messages."""
+"""Per-engine event-time rolling buffer solving out-of-order, delayed, and early-cycle Kafka messages."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ class BufferUpdate:
     cycle: int
     arrived_cycle: int
     window: list[dict[str, Any]] | None
+    is_padded: bool = False
     dropped_late: bool = False
     is_duplicate: bool = False
     out_of_order_fixed: bool = False
@@ -23,23 +24,32 @@ class BufferUpdate:
 class EngineRollingBuffer:
     """Maintains an event-time ordered sliding window per engine_id.
 
-    Handles all three real-time streaming hazards:
+    Handles real-time streaming hazards:
     1. Out-of-order arrival (e.g., cycle 42 arriving after cycle 43) -> sorted by event-time `cycle`.
     2. Duplicate deliveries (Kafka at-least-once retries) -> deduplicated by `cycle` key.
-    3. Severely delayed messages (`cycle <= max_cycle - window_size`) -> dropped and counted.
-    4. Keeps `ema_warmup` extra historical cycles so causal EMA(25) in FastAPI matches offline training.
+    3. Severely delayed messages (`cycle <= max_cycle - max_keep`) -> dropped and counted consistently.
+    4. Keeps full engine history up to `ema_warmup` cycles (default 360) so causal EMA(25) matches training from cycle 1.
+    5. Early-cycle predictions (`min_cycles_to_predict`, default 5): emits padded predictions during cycles 5..39
+       so Grafana shows live health immediately instead of staying blank for the first 39 cycles.
     """
 
-    def __init__(self, window_size: int = 40, ema_warmup: int = 25):
+    def __init__(
+        self,
+        window_size: int = 40,
+        ema_warmup: int = 360,
+        min_cycles_to_predict: int | None = None,
+    ):
         if window_size < 1:
             raise ValueError("window_size must be >= 1")
         self.window_size = window_size
         self.max_keep = window_size + max(0, ema_warmup)
+        self.min_cycles_to_predict = window_size if min_cycles_to_predict is None else max(1, min_cycles_to_predict)
         self._store: dict[int, dict[int, dict[str, Any]]] = {}
         self._max_cycle: dict[int, int] = {}
         self.stats = {
             "received": 0,
             "windows_emitted": 0,
+            "padded_windows_emitted": 0,
             "late_dropped": 0,
             "duplicates_ignored": 0,
             "out_of_order_fixed": 0,
@@ -75,8 +85,8 @@ class EngineRollingBuffer:
         buf = self._store.setdefault(eid, {})
         cur_max = self._max_cycle.get(eid, 0)
 
-        # 1. Drop severely late events outside the active window
-        if cur_max > 0 and cyc <= cur_max - self.window_size:
+        # 1. Drop severely late events outside the retained history horizon (`max_keep`)
+        if cur_max > 0 and cyc <= cur_max - self.max_keep:
             self.stats["late_dropped"] += 1
             return BufferUpdate(
                 ready=False,
@@ -101,7 +111,7 @@ class EngineRollingBuffer:
                 event_lag_s=lag_s,
             )
 
-        # 3. Track out-of-order arrivals that are still inside the active window
+        # 3. Track out-of-order arrivals inside the retained window
         out_of_order = cur_max > 0 and cyc < cur_max
         if out_of_order:
             self.stats["out_of_order_fixed"] += 1
@@ -109,12 +119,15 @@ class EngineRollingBuffer:
         buf[cyc] = self._flatten_event(msg)
         self._max_cycle[eid] = max(cur_max, cyc)
 
-        # 4. Keep up to `max_keep` cycles sorted by event-time `cycle` (window + EMA warm-up)
+        # 4. Retain up to `max_keep` cycles sorted by event-time `cycle` (full trajectory EMA match)
         recent_cycles = sorted(buf.keys())[-self.max_keep :]
         self._store[eid] = {c: buf[c] for c in recent_cycles}
 
-        if len(recent_cycles) >= self.window_size:
+        if len(recent_cycles) >= self.min_cycles_to_predict:
+            is_padded = len(recent_cycles) < self.window_size
             self.stats["windows_emitted"] += 1
+            if is_padded:
+                self.stats["padded_windows_emitted"] += 1
             ordered_window = [self._store[eid][c] for c in recent_cycles]
             return BufferUpdate(
                 ready=True,
@@ -122,6 +135,7 @@ class EngineRollingBuffer:
                 cycle=recent_cycles[-1],
                 arrived_cycle=cyc,
                 window=ordered_window,
+                is_padded=is_padded,
                 out_of_order_fixed=out_of_order,
                 event_lag_s=lag_s,
             )

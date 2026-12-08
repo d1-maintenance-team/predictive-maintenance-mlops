@@ -1,4 +1,4 @@
-"""Kafka KRaft consumer -> Event-Time Rolling Buffer -> FastAPI -> InfluxDB 2 + Live Drift CSV."""
+"""Kafka KRaft consumer -> Event-Time Rolling Buffer -> FastAPI -> InfluxDB 2 (manual at-least-once commits)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import collections
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,7 @@ def build_influx_point(
     prediction: dict[str, Any],
     latest_row: dict[str, Any],
     event_lag_s: float,
+    is_padded: bool = False,
 ) -> Point:
     pt = (
         Point("engine_health")
@@ -57,6 +59,7 @@ def build_influx_point(
         .field("cycle", int(cycle))
         .field("predicted_rul", float(prediction["predicted_rul"]))
         .field("status_code", int(prediction["status_code"]))
+        .field("is_padded", int(is_padded))
         .field("latency_ms", float(prediction.get("latency_ms", 0.0)))
         .field("event_lag_s", float(event_lag_s))
     )
@@ -66,10 +69,24 @@ def build_influx_point(
     return pt
 
 
+def post_predict_with_retry(session: requests.Session, url: str, payload: dict[str, Any], retries: int = 3) -> dict[str, Any]:
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            resp = session.post(url, json=payload, timeout=10)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(0.5 * attempt)
+    raise RuntimeError(f"FastAPI /predict failed after {retries} attempts: {last_exc}") from last_exc
+
+
 def run_consumer(args: argparse.Namespace) -> None:
     print(
         f"[Consumer] Kafka={args.kafka_bootstrap} topic={args.topic} | "
-        f"FastAPI={args.api_url} | InfluxDB={args.influx_url} bucket={args.influx_bucket}"
+        f"FastAPI={args.api_url} | InfluxDB={args.influx_url} bucket={args.influx_bucket} (manual_commit=True)"
     )
 
     consumer = KafkaConsumer(
@@ -77,7 +94,7 @@ def run_consumer(args: argparse.Namespace) -> None:
         bootstrap_servers=args.kafka_bootstrap,
         group_id=args.group_id,
         auto_offset_reset=args.offset_reset,
-        enable_auto_commit=True,
+        enable_auto_commit=False,
         value_deserializer=lambda v: json.loads(v.decode("utf-8")),
         consumer_timeout_ms=args.timeout_ms if args.timeout_ms > 0 else float("inf"),
     )
@@ -86,8 +103,13 @@ def run_consumer(args: argparse.Namespace) -> None:
     write_api = influx.write_api(write_options=SYNCHRONOUS)
     session = requests.Session()
 
-    buffer = EngineRollingBuffer(window_size=args.window_size)
+    buffer = EngineRollingBuffer(
+        window_size=args.window_size,
+        ema_warmup=360,
+        min_cycles_to_predict=args.min_cycles,
+    )
     recorder = LiveWindowRecorder(csv_path=args.live_csv, max_rows=args.live_max_rows)
+    predict_url = f"{args.api_url.rstrip('/')}/predict"
 
     processed = 0
     try:
@@ -97,8 +119,10 @@ def run_consumer(args: argparse.Namespace) -> None:
 
             if update.dropped_late:
                 print(f"[LATE DROP] Engine {update.engine_id} cycle {update.arrived_cycle}")
+                consumer.commit()
                 continue
             if update.is_duplicate:
+                consumer.commit()
                 continue
             if update.out_of_order_fixed:
                 print(f"[REORDERED] Engine {update.engine_id} delayed cycle {update.arrived_cycle} restored in buffer")
@@ -107,6 +131,7 @@ def run_consumer(args: argparse.Namespace) -> None:
             recorder.append(flat)
 
             if not update.ready or update.window is None:
+                consumer.commit()
                 continue
 
             payload = {
@@ -115,26 +140,28 @@ def run_consumer(args: argparse.Namespace) -> None:
                 "window": update.window,
             }
             try:
-                resp = session.post(f"{args.api_url.rstrip('/')}/predict", json=payload, timeout=10)
-                resp.raise_for_status()
-                pred = resp.json()
+                pred = post_predict_with_retry(session, predict_url, payload, retries=3)
+                point = build_influx_point(
+                    engine_id=update.engine_id,
+                    cycle=update.cycle,
+                    prediction=pred,
+                    latest_row=update.window[-1],
+                    event_lag_s=update.event_lag_s,
+                    is_padded=update.is_padded,
+                )
+                write_api.write(bucket=args.influx_bucket, org=args.influx_org, record=point)
+                # Commit Kafka offset ONLY after both FastAPI inference and InfluxDB write succeed!
+                consumer.commit()
+                processed += 1
             except Exception as exc:
-                print(f"[API ERROR] Engine {update.engine_id} cycle {update.cycle}: {exc}")
+                # Do NOT commit offset -> message remains unconsumed for safe retry instead of silent loss
+                print(f"[PROCESSING ERROR - OFFSET UNCOMMITTED] Engine {update.engine_id} cycle {update.cycle}: {exc}")
                 continue
 
-            point = build_influx_point(
-                engine_id=update.engine_id,
-                cycle=update.cycle,
-                prediction=pred,
-                latest_row=update.window[-1],
-                event_lag_s=update.event_lag_s,
-            )
-            write_api.write(bucket=args.influx_bucket, org=args.influx_org, record=point)
-            processed += 1
-
+            pad_tag = " [warmup-padded]" if update.is_padded else ""
             print(
                 f"[PRED] Engine {update.engine_id:03d} | Cycle {update.cycle:03d} | "
-                f"RUL={pred['predicted_rul']:6.2f} ({pred['status']}) | "
+                f"RUL={pred['predicted_rul']:6.2f} ({pred['status']}){pad_tag} | "
                 f"lag={update.event_lag_s:.3f}s | api={pred['latency_ms']}ms"
             )
             if args.max_predictions > 0 and processed >= args.max_predictions:
@@ -155,6 +182,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--group-id", default=os.getenv("KAFKA_GROUP_ID", "rul-inference-group"))
     p.add_argument("--offset-reset", choices=["earliest", "latest"], default="earliest")
     p.add_argument("--window-size", type=int, default=40)
+    p.add_argument("--min-cycles", type=int, default=int(os.getenv("MIN_CYCLES_TO_PREDICT", "5")))
     p.add_argument("--api-url", default=os.getenv("FASTAPI_URL", "http://localhost:8000"))
     p.add_argument("--influx-url", default=os.getenv("INFLUX_URL", "http://localhost:8086"))
     p.add_argument("--influx-token", default=os.getenv("INFLUX_TOKEN", "tdia2-super-secret-token"))

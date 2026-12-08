@@ -12,3 +12,5 @@ kafka-python
 influxdb-client
 mlflow
 evidently
+requests
+pytest
