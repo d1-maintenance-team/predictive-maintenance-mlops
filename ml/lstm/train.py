@@ -253,6 +253,9 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
         "seed": args.seed,
     }
     (art_dir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+    (art_dir / "metrics.json").write_text(
+        json.dumps({"val": val_metrics, "test": test_metrics}, indent=2), encoding="utf-8"
+    )
     save_evaluation_plots(y_test, ens_test_pred, out_dir=art_dir)
 
     print("\n=== FINAL FD001 EVALUATION (OOF VAL + ENSEMBLE TEST) ===")
@@ -266,7 +269,7 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     if not args.no_mlflow and rep_model is not None and rep_example is not None:
         log_to_mlflow(config, val_metrics, test_metrics, art_dir, rep_model, rep_example, args.mlflow_uri)
 
-    return test_metrics
+    return {"val": val_metrics, "test": test_metrics}
 
 
 def parse_args() -> argparse.Namespace:

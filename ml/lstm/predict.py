@@ -50,12 +50,22 @@ class LSTMInferenceBundle:
         ).to(self.device)
 
     def predict_from_dataframe(self, window_df: pd.DataFrame) -> float:
-        """Predict scalar RUL from a raw window DataFrame of a single engine."""
+        """Predict scalar RUL from a raw window DataFrame of a single engine (auto-sorted & padded)."""
         feat_cols = self.config.get("feature_cols", USEFUL_SENSORS)
+        w = int(self.config.get("window_size", 40))
+
+        df = window_df.copy()
+        if "cycle" in df.columns:
+            df = df.sort_values("cycle").reset_index(drop=True)
+
         preds = []
         for m, norm in zip(self.models, self.normalizers):
-            norm_df = norm.transform(window_df, sensors=USEFUL_SENSORS)
+            norm_df = norm.transform(df, sensors=USEFUL_SENSORS)
             seq = norm_df[feat_cols].to_numpy(dtype=np.float32)
+            if len(seq) < w:
+                pad = np.repeat(seq[:1], w - len(seq), axis=0)
+                seq = np.vstack([pad, seq])
+            seq = seq[-w:]
             x = torch.tensor(seq, dtype=torch.float32, device=self.device).unsqueeze(0)
             with torch.no_grad():
                 preds.append(float(m(x).cpu().item()))

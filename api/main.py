@@ -1,0 +1,187 @@
+"""FastAPI real-time RUL prediction service for Project D1."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Literal
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from ml.common.labels import USEFUL_SENSORS
+from ml.lstm.predict import LSTMInferenceBundle
+
+ARTIFACT_DIR = Path(os.getenv("LSTM_ARTIFACT_DIR", "artifacts/lstm"))
+WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
+CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if (ARTIFACT_DIR / "config.json").exists():
+        _load_bundle()
+    yield
+
+
+app = FastAPI(
+    title="D1 Turbofan RUL Prediction API",
+    description="Real-time Remaining Useful Life (RUL) inference backed by Conv1D-BiLSTM-Attention (5-fold).",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+_lock = threading.RLock()
+_bundle: LSTMInferenceBundle | None = None
+_stats = {
+    "predictions_total": 0,
+    "warning_total": 0,
+    "critical_total": 0,
+    "reloads_total": 0,
+    "avg_latency_ms": 0.0,
+}
+
+
+def _load_bundle() -> LSTMInferenceBundle:
+    global _bundle
+    with _lock:
+        _bundle = LSTMInferenceBundle(artifact_dir=ARTIFACT_DIR)
+        return _bundle
+
+
+def get_bundle() -> LSTMInferenceBundle:
+    if _bundle is None:
+        return _load_bundle()
+    return _bundle
+
+
+class CycleReading(BaseModel):
+    cycle: int = Field(..., ge=1)
+    setting_1: float = 0.0
+    setting_2: float = 0.0
+    setting_3: float = 100.0
+    s2: float
+    s3: float
+    s4: float
+    s7: float
+    s8: float
+    s9: float
+    s11: float
+    s12: float
+    s13: float
+    s14: float
+    s15: float
+    s17: float
+    s20: float
+    s21: float
+
+
+class PredictRequest(BaseModel):
+    engine_id: int = Field(..., ge=1)
+    cycle: int = Field(..., ge=1)
+    window: list[CycleReading] = Field(..., min_length=1)
+
+
+class PredictResponse(BaseModel):
+    engine_id: int
+    cycle: int
+    predicted_rul: float
+    status: Literal["NORMAL", "WARNING", "CRITICAL"]
+    status_code: int
+    latency_ms: float
+    model_type: str
+
+
+def _classify_health(rul: float) -> tuple[Literal["NORMAL", "WARNING", "CRITICAL"], int]:
+    if rul < CRITICAL_THRESHOLD:
+        return "CRITICAL", 2
+    if rul < WARNING_THRESHOLD:
+        return "WARNING", 1
+    return "NORMAL", 0
+
+
+@app.get("/health")
+def health() -> dict:
+    try:
+        bundle = get_bundle()
+        return {
+            "status": "ok",
+            "model_type": bundle.config.get("model_type"),
+            "window_size": bundle.config.get("window_size"),
+            "rul_cap": bundle.config.get("rul_cap"),
+            "n_folds_loaded": len(bundle.models),
+            "artifact_dir": str(ARTIFACT_DIR),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Model not ready: {exc}") from exc
+
+
+@app.get("/metrics")
+def metrics() -> dict:
+    with _lock:
+        return dict(_stats)
+
+
+@app.post("/predict", response_model=PredictResponse)
+def predict(req: PredictRequest) -> PredictResponse:
+    t0 = time.perf_counter()
+    try:
+        bundle = get_bundle()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Model load failed: {exc}") from exc
+
+    rows = [r.model_dump() for r in req.window]
+    df = pd.DataFrame(rows)
+    df["engine_id"] = req.engine_id
+
+    missing = [s for s in USEFUL_SENSORS if s not in df.columns]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Missing sensor columns: {missing}")
+
+    with _lock:
+        rul = bundle.predict_from_dataframe(df)
+        model_type = str(bundle.config.get("model_type", "lstm"))
+
+    status, status_code = _classify_health(rul)
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    with _lock:
+        n = _stats["predictions_total"] + 1
+        _stats["avg_latency_ms"] = round((_stats["avg_latency_ms"] * (n - 1) + latency_ms) / n, 2)
+        _stats["predictions_total"] = n
+        if status == "WARNING":
+            _stats["warning_total"] += 1
+        elif status == "CRITICAL":
+            _stats["critical_total"] += 1
+
+    return PredictResponse(
+        engine_id=req.engine_id,
+        cycle=req.cycle,
+        predicted_rul=round(rul, 2),
+        status=status,
+        status_code=status_code,
+        latency_ms=latency_ms,
+        model_type=model_type,
+    )
+
+
+@app.post("/reload")
+def reload_model() -> dict:
+    """Hot-reload the latest champion weights & scalers after MLOps retraining."""
+    try:
+        bundle = _load_bundle()
+        with _lock:
+            _stats["reloads_total"] += 1
+            reloads = _stats["reloads_total"]
+        return {
+            "reloaded": True,
+            "reloads_total": reloads,
+            "model_type": bundle.config.get("model_type"),
+            "window_size": bundle.config.get("window_size"),
+            "n_folds_loaded": len(bundle.models),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Reload failed: {exc}") from exc

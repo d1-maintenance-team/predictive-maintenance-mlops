@@ -25,6 +25,7 @@ models/
 mlruns/
 artifacts/
 data/*.txt
+data/live_window.csv
 data/raw/*
 data/processed/*
 data/features/*
