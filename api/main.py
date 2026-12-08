@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
+import math
 import os
 import threading
 import time
@@ -15,11 +17,14 @@ from pydantic import BaseModel, Field
 
 from ml.common.labels import USEFUL_SENSORS
 from ml.lstm.predict import LSTMInferenceBundle
+from ml.xgboost.predict import XGBoostInferenceBundle
 
 ARTIFACT_DIR = Path(os.getenv("LSTM_ARTIFACT_DIR", "artifacts/lstm"))
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_lstm@production")
 PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
+MODEL_BACKEND = os.getenv("MODEL_BACKEND", "lstm").lower()
+XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/xgboost_fd001.json"))
 WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
 CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
 
@@ -41,6 +46,7 @@ app = FastAPI(
 
 _lock = threading.RLock()
 _bundle: LSTMInferenceBundle | None = None
+_kafka_producer = None
 _stats = {
     "predictions_total": 0,
     "warning_total": 0,
@@ -53,12 +59,17 @@ _stats = {
 def _load_bundle() -> LSTMInferenceBundle:
     global _bundle
     with _lock:
-        _bundle = LSTMInferenceBundle.from_mlflow_or_local(
-            mlflow_uri=MLFLOW_TRACKING_URI,
-            model_uri=MLFLOW_MODEL_URI,
-            fallback_dir=ARTIFACT_DIR,
-            prefer_mlflow=PREFER_MLFLOW,
-        )
+        if MODEL_BACKEND == "xgboost":
+            _bundle = XGBoostInferenceBundle(model_path=XGBOOST_MODEL_PATH)
+        elif MODEL_BACKEND == "lstm":
+            _bundle = LSTMInferenceBundle.from_mlflow_or_local(
+                mlflow_uri=MLFLOW_TRACKING_URI,
+                model_uri=MLFLOW_MODEL_URI,
+                fallback_dir=ARTIFACT_DIR,
+                prefer_mlflow=PREFER_MLFLOW,
+            )
+        else:
+            raise ValueError("MODEL_BACKEND must be 'lstm' or 'xgboost'")
         return _bundle
 
 
@@ -103,6 +114,43 @@ class PredictResponse(BaseModel):
     status_code: int
     latency_ms: float
     model_type: str
+
+
+class TelemetryEnvelope(BaseModel):
+    engine_id: int = Field(..., ge=1)
+    cycle: int = Field(..., ge=1)
+    setting_1: float
+    setting_2: float
+    setting_3: float
+    sensors: dict[str, float]
+    event_ts: float
+
+
+@app.post("/telemetry/publish")
+def publish_telemetry(event: TelemetryEnvelope) -> dict:
+    """Kafka producer bridge used by the validating Node-RED flow."""
+    required = set(USEFUL_SENSORS)
+    if set(event.sensors) != required:
+        raise HTTPException(status_code=422, detail="sensors must contain exactly the 14 useful FD001 sensors")
+    values = [event.setting_1, event.setting_2, event.setting_3, event.event_ts, *event.sensors.values()]
+    if not all(math.isfinite(float(value)) for value in values):
+        raise HTTPException(status_code=422, detail="Telemetry values must all be finite")
+    try:
+        from kafka import KafkaProducer
+        global _kafka_producer
+        if _kafka_producer is None:
+            _kafka_producer = KafkaProducer(
+                bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP", "localhost:9092"),
+                value_serializer=lambda value: json.dumps(value, allow_nan=False).encode("utf-8"),
+            )
+        topic = os.getenv("KAFKA_TOPIC", "turbofan-telemetry")
+        record = _kafka_producer.send(
+            topic, key=str(event.engine_id).encode("utf-8"), value=event.model_dump()
+        )
+        record.get(timeout=10)
+        return {"published": True, "topic": topic, "engine_id": event.engine_id, "cycle": event.cycle}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Kafka publish failed: {exc}") from exc
 
 
 def _classify_health(rul: float) -> tuple[Literal["NORMAL", "WARNING", "CRITICAL"], int]:

@@ -12,8 +12,12 @@ services:
     image: nodered/node-red:latest
     container_name: nodered
     ports: ["1880:1880"]
-    volumes: ["nodered_data:/data"]
-    depends_on: [mosquitto]
+    environment:
+      FLOWS: flows.json
+    volumes:
+      - nodered_data:/data
+      - ./config/nodered/flows.json:/data/flows.json:ro
+    depends_on: [mosquitto, fastapi]
 
   influxdb:
     image: influxdb:2.7
@@ -22,10 +26,10 @@ services:
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: admin
-      DOCKER_INFLUXDB_INIT_PASSWORD: "${INFLUX_ADMIN_PASSWORD:-adminpassword}"
+      DOCKER_INFLUXDB_INIT_PASSWORD: "${INFLUX_ADMIN_PASSWORD:?Set INFLUX_ADMIN_PASSWORD in .env}"
       DOCKER_INFLUXDB_INIT_ORG: "${INFLUX_ORG:-tdia2}"
       DOCKER_INFLUXDB_INIT_BUCKET: "${INFLUX_BUCKET:-turbofan_metrics}"
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: "${INFLUX_TOKEN:-tdia2-super-secret-token}"
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
     volumes: ["influxdb_data:/var/lib/influxdb2"]
 
   grafana:
@@ -34,8 +38,13 @@ services:
     ports: ["3000:3000"]
     environment:
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}"
-    volumes: ["grafana_data:/var/lib/grafana"]
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
+      INFLUX_ORG: "${INFLUX_ORG:-tdia2}"
+      INFLUX_BUCKET: "${INFLUX_BUCKET:-turbofan_metrics}"
+      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on: [influxdb]
 
   # ==================== D1 SUBJECT LAYER (Kafka KRaft, MLflow, FastAPI, Consumer) ====================
@@ -69,9 +78,14 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_MODEL_URI: models:/fd001_rul_lstm@production
       LSTM_ARTIFACT_DIR: /app/artifacts/lstm
+      MODEL_BACKEND: "${MODEL_BACKEND:-lstm}"
+      XGBOOST_MODEL_PATH: "${XGBOOST_MODEL_PATH:-/app/models/xgboost/xgboost_fd001.json}"
+      KAFKA_BOOTSTRAP: kafka:29092
+      KAFKA_TOPIC: turbofan-telemetry
     volumes:
       - ./artifacts:/app/artifacts
-    depends_on: [mlflow]
+      - ./models:/app/models:ro
+    depends_on: [mlflow, kafka]
 
   consumer:
     build: .
@@ -84,7 +98,7 @@ services:
       INFLUX_URL: http://influxdb:8086
       INFLUX_ORG: "${INFLUX_ORG:-tdia2}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-turbofan_metrics}"
-      INFLUX_TOKEN: "${INFLUX_TOKEN:-tdia2-super-secret-token}"
+      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
     volumes:
       - ./data:/app/data
     depends_on: [kafka, influxdb, fastapi]

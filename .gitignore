@@ -22,10 +22,20 @@ dist/
 
 # Project outputs
 models/
+!models/xgboost/
+models/xgboost/*
+!models/xgboost/experiments/
+models/xgboost/experiments/*
+!models/xgboost/experiments/*.json
 mlruns/
 artifacts/
 data/*.txt
 data/live_window.csv
+data/reference_fd001.csv
+evaluation/results/
+monitoring/drift_report.html
+monitoring/drift_results.json
+monitoring/.drift_cooldown.json
 data/raw/*
 data/processed/*
 data/features/*
