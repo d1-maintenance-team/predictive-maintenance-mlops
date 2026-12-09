@@ -40,3 +40,4 @@ data/raw/*
 data/processed/*
 data/features/*
 !data/**/.gitkeep
+xgboost-branch-audit.zip
