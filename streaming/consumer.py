@@ -185,14 +185,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--min-cycles", type=int, default=int(os.getenv("MIN_CYCLES_TO_PREDICT", "5")))
     p.add_argument("--api-url", default=os.getenv("FASTAPI_URL", "http://localhost:8000"))
     p.add_argument("--influx-url", default=os.getenv("INFLUX_URL", "http://localhost:8086"))
-    p.add_argument("--influx-token", default=os.getenv("INFLUX_TOKEN", "tdia2-super-secret-token"))
-    p.add_argument("--influx-org", default=os.getenv("INFLUX_ORG", "tdia2"))
-    p.add_argument("--influx-bucket", default=os.getenv("INFLUX_BUCKET", "turbofan_metrics"))
+    p.add_argument("--influx-token", default=os.getenv("INFLUX_TOKEN"))
+    p.add_argument("--influx-org", default=os.getenv("INFLUX_ORG", "predictive-maintenance"))
+    p.add_argument("--influx-bucket", default=os.getenv("INFLUX_BUCKET", "engine-metrics"))
     p.add_argument("--live-csv", default="data/live_window.csv")
     p.add_argument("--live-max-rows", type=int, default=1000)
     p.add_argument("--max-predictions", type=int, default=0, help="Stop after N predictions (0=infinite)")
     p.add_argument("--timeout-ms", type=int, default=0, help="Consumer idle timeout in ms (0=wait forever)")
-    return p.parse_args()
+    args = p.parse_args()
+    if not args.influx_token:
+        p.error("--influx-token or INFLUX_TOKEN environment variable is required")
+    return args
 
 
 if __name__ == "__main__":

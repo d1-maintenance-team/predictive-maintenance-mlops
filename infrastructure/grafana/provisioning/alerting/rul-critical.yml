@@ -26,7 +26,7 @@ groups:
               datasource:
                 type: influxdb
                 uid: influxdb-fd001
-              query: "from(bucket: \"turbofan_metrics\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> group(columns: [\"engine_id\"])\n  |> last()"
+              query: "from(bucket: \"engine-metrics\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> group(columns: [\"engine_id\"])\n  |> last()"
               rawQuery: true
               refId: A
               resultFormat: time_series

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -40,8 +41,18 @@ def main() -> None:
         # Intentionally swap last 2 cycles to verify out-of-order recovery end-to-end
         rows[-2], rows[-1] = rows[-1], rows[-2]
 
+        kafka_bootstrap = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
+        kafka_topic = os.getenv("KAFKA_TOPIC", "turbofan-telemetry")
+        fastapi_url = os.getenv("FASTAPI_URL", "http://127.0.0.1:8000")
+        influx_url = os.getenv("INFLUX_URL", "http://localhost:8086")
+        influx_org = os.getenv("INFLUX_ORG", "predictive-maintenance")
+        influx_bucket = os.getenv("INFLUX_BUCKET", "engine-metrics")
+        influx_token = os.getenv("INFLUX_TOKEN")
+        if not influx_token:
+            raise RuntimeError("INFLUX_TOKEN environment variable is required")
+
         producer = KafkaProducer(
-            bootstrap_servers="localhost:9092",
+            bootstrap_servers=kafka_bootstrap,
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
         )
         for row in rows:
@@ -54,7 +65,7 @@ def main() -> None:
                 "sensors": {s: float(row[s]) for s in USEFUL_SENSORS},
                 "event_ts": time.time(),
             }
-            producer.send("turbofan-telemetry", key=b"31", value=msg)
+            producer.send(kafka_topic, key=b"31", value=msg)
         producer.flush()
         producer.close()
         print(f"[PASS] Published 45 Engine 31 cycles (True RUL={float(rul_df.iloc[30, 0])}, with out-of-order swap) to Kafka")
@@ -65,6 +76,18 @@ def main() -> None:
                 sys.executable,
                 "-m",
                 "streaming.consumer",
+                "--kafka-bootstrap",
+                kafka_bootstrap,
+                "--topic",
+                kafka_topic,
+                "--api-url",
+                fastapi_url,
+                "--influx-url",
+                influx_url,
+                "--influx-org",
+                influx_org,
+                "--influx-bucket",
+                influx_bucket,
                 "--group-id",
                 group,
                 "--offset-reset",
@@ -84,12 +107,12 @@ def main() -> None:
             raise RuntimeError("Kafka consumer failed")
 
         flux = (
-            'from(bucket: "turbofan_metrics") '
+            f'from(bucket: "{influx_bucket}") '
             '|> range(start: -5m) '
             '|> filter(fn: (r) => r._measurement == "engine_health" and r._field == "predicted_rul") '
             '|> tail(n: 5)'
         )
-        ic = InfluxDBClient(url="http://localhost:8086", token="tdia2-super-secret-token", org="tdia2")
+        ic = InfluxDBClient(url=influx_url, token=influx_token, org=influx_org)
         tables = ic.query_api().query(flux)
         pts = [(rec.values.get("engine_id"), rec.values.get("status"), rec.get_value()) for t in tables for rec in t.records]
         ic.close()

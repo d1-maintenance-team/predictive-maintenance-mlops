@@ -15,7 +15,7 @@ registry, drift detection, and automated retraining.
 - `streaming/` - Real-time ingestion and event-processing components.
 - `api/` - Application and prediction API.
 - `monitoring/` - Metrics, drift detection, and retraining.
-- `config/` - Mosquitto, Node-RED, and Grafana configuration.
+- `infrastructure/` - Mosquitto, Node-RED, Grafana provisioning, and infrastructure guide.
 - `tests/` - Unit, integration, and end-to-end tests.
 - `docker-compose.yml` - Local multi-service orchestration.
 - `requirements.txt` - Python dependencies.

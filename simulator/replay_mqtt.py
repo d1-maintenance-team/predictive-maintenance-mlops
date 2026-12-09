@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
@@ -96,8 +97,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", default=str(ROOT / "data" / "test_FD001.txt"))
     parser.add_argument("--train", default=str(ROOT / "data" / "train_FD001.txt"))
-    parser.add_argument("--host", default="localhost")
-    parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--host", default=os.getenv("MQTT_HOST", "localhost"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "1884")))
     parser.add_argument("--rate", type=float, default=1.0, help="Messages per second")
     parser.add_argument("--engines", default="all", help="all or comma-separated engine IDs")
     parser.add_argument("--drift", action="store_true", help="Add +2.5 training standard deviations to five sensors")
