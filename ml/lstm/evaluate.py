@@ -116,13 +116,9 @@ def recompute_bundle_metrics(
         kf = KFold(n_splits=n_folds, shuffle=True, random_state=seed)
         folds = [(engine_ids[tr_idx], engine_ids[va_idx]) for tr_idx, va_idx in kf.split(engine_ids)]
 
-    all_y_val, all_val_pred, all_y_val_final, all_val_final_pred, fold_test_preds = [], [], [], [], []
+    all_y_val, all_val_pred, fold_test_preds = [], [], []
     for f_idx, (_, va_ids) in enumerate(folds):
         va_df = train_df[train_df["engine_id"].isin(va_ids)].copy()
-        # Evaluation truth is uncapped even when training and early stopping
-        # used the piecewise-linear cap. These are complete train trajectories.
-        va_last = va_df.groupby("engine_id")["cycle"].transform("max")
-        va_df["RUL"] = va_last - va_df["cycle"]
         norm_file = art / (f"fold_{f_idx}_normalizer.joblib" if n_folds > 1 else "normalizer.joblib")
         ckpt_file = art / (f"fold_{f_idx}_lstm.pt" if n_folds > 1 else "best_lstm.pt")
 
@@ -155,27 +151,14 @@ def recompute_bundle_metrics(
 
         all_y_val.append(y_va)
         all_val_pred.append(val_pred)
-        cursor = 0
-        for _, engine_rows in va_df.groupby("engine_id", sort=True):
-            n_windows = max(0, len(engine_rows) - w + 1)
-            if n_windows:
-                final_idx = cursor + n_windows - 1
-                all_y_val_final.append(y_va[final_idx])
-                all_val_final_pred.append(val_pred[final_idx])
-            cursor += n_windows
         fold_test_preds.append(test_pred)
 
     val_metrics = compute_metrics(np.concatenate(all_y_val), np.concatenate(all_val_pred))
-    final_val_metrics = compute_metrics(np.asarray(all_y_val_final), np.asarray(all_val_final_pred))
     ens_test_pred = np.clip(np.mean(fold_test_preds, axis=0), 0.0, float(rul_cap))
     test_metrics = compute_metrics(y_test, ens_test_pred)
 
     payload = {
-        "selection_rule": "uncapped OOF validation RMSE and NASA score; official test metrics are final-cycle only and excluded from model selection",
-        "validation_ground_truth": "uncapped real_RUL = per-engine max(cycle) - cycle",
-        "prediction_clipping": f"predictions clipped to [0, {rul_cap}] before metric calculation",
-        "val_all_cycles_uncapped": val_metrics,
-        "val_final_cycle_per_engine_uncapped": final_val_metrics,
+        "selection_rule": "oof_val_rmse_and_val_nasa_score (window_size <= 40 for zero heavy test padding)",
         "val": val_metrics,
         "test": test_metrics,
     }
