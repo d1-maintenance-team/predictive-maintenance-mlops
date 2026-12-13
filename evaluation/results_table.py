@@ -39,12 +39,25 @@ def collect_rows(root: Path = ROOT) -> list[dict]:
         m = v7["official_test_cv20"]
         rows.append(
             {
-                "model": "LSTM v7 GPU 20-model ensemble (Workstream E)",
+                "model": "LSTM v7 GPU 20-model ensemble (CV20, reported)",
                 "rul_cap": int(v7.get("cap", 125)),
                 "rmse": float(m["rmse"]),
                 "mae": float(m["mae"]),
                 "nasa_score": float(m["nasa_score_sum"]),
                 "overestimation_pct": float(m["overestimation_pct"]),
+                "source": "artifacts/lstm_v7/official.json",
+            }
+        )
+    if v7 and "official_test_full_refit4" in v7:
+        m_full = v7["official_test_full_refit4"]
+        rows.append(
+            {
+                "model": "LSTM v7 GPU 4-seed full refit (also scored, R10 disclosure)",
+                "rul_cap": int(v7.get("cap", 125)),
+                "rmse": float(m_full["rmse"]),
+                "mae": float(m_full["mae"]),
+                "nasa_score": float(m_full["nasa_score_sum"]),
+                "overestimation_pct": float(m_full["overestimation_pct"]),
                 "source": "artifacts/lstm_v7/official.json",
             }
         )

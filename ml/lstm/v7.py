@@ -407,6 +407,7 @@ def write_protocol() -> dict[str, Any]:
             "indices": cuts["active_multi"].tolist(),
         },
         "seeds": [42, 73, 101, 202],
+        "reported_variant": "cv20",
         "search_space": SEARCH_SPACE,
         "decision_rule": "Lowest 5-fold outer-CV RMSE against uncapped active_multi truth wins. Within 0.1 RMSE, prefer simpler model (fewer parameters), then lower NASA score.",
         "official_test_policy": "Official test files are never read during protocol, Optuna search, or CV; read once in --final --evaluate-official.",
@@ -700,7 +701,11 @@ def run_final_and_official(evaluate_official: bool = False) -> dict[str, Any]:
     if not evaluate_official:
         return result
 
-    # E6: Official test evaluation — ONLY read here, ONCE
+    # E6: Official test evaluation — ONLY read here, ONCE, and ONLY for the single locked variant (R10)
+    variant = protocol.get("reported_variant")
+    if variant not in ("cv20", "full_refit4"):
+        raise ValueError(f"protocol.json must lock reported_variant to 'cv20' or 'full_refit4', got {variant!r}")
+
     from ml.common.cmapss import load_cmapss
     test_df = load_cmapss(DATA_DIR / "test_FD001.txt").sort_values(["engine_id", "cycle"]).reset_index(drop=True)
     y_test_true = np.loadtxt(DATA_DIR / "RUL_FD001.txt", dtype=np.float64)
@@ -708,40 +713,36 @@ def run_final_and_official(evaluate_official: bool = False) -> dict[str, Any]:
     test_cycles = test_df["cycle"].to_numpy(dtype=np.int64)
     last_indices = test_df.groupby("engine_id", sort=True).tail(1).index.to_numpy(dtype=np.int64)
 
-    # Average predictions of all 20 CV-fold models + 4 full-refit models
-    all_member_preds = []
-    for f_idx in range(5):
-        m_arr = np.asarray(fold_scalers[f_idx]["mean"], dtype=np.float32)
-        s_arr = np.asarray(fold_scalers[f_idx]["std"], dtype=np.float32)
-        scaled_test = ((test_raw - m_arr) / s_arr).astype(np.float32)
+    member_preds = []
+    if variant == "cv20":
+        for f_idx in range(5):
+            m_arr = np.asarray(fold_scalers[f_idx]["mean"], dtype=np.float32)
+            s_arr = np.asarray(fold_scalers[f_idx]["std"], dtype=np.float32)
+            scaled_test = ((test_raw - m_arr) / s_arr).astype(np.float32)
+            for seed in seeds:
+                model = create_v7_model(cfg, raw_feat.shape[1])
+                model.load_state_dict(torch.load(ens_dir / f"fold{f_idx}_seed{seed}.pt", map_location="cpu", weights_only=True))
+                member_preds.append(predict_indices_tta(model, scaled_test, test_cycles, last_indices, cfg, k_max=best_choice["k_max"]))
+    else:
+        scaled_test_full = ((test_raw - full_mean) / full_std).astype(np.float32)
         for seed in seeds:
             model = create_v7_model(cfg, raw_feat.shape[1])
-            model.load_state_dict(torch.load(ens_dir / f"fold{f_idx}_seed{seed}.pt", map_location="cpu", weights_only=True))
-            all_member_preds.append(predict_indices_tta(model, scaled_test, test_cycles, last_indices, cfg, k_max=best_choice["k_max"]))
+            model.load_state_dict(torch.load(ens_dir / f"full_seed{seed}.pt", map_location="cpu", weights_only=True))
+            member_preds.append(predict_indices_tta(model, scaled_test_full, test_cycles, last_indices, cfg, k_max=best_choice["k_max"]))
 
-    scaled_test_full = ((test_raw - full_mean) / full_std).astype(np.float32)
-    full_member_preds = []
-    for seed in seeds:
-        model = create_v7_model(cfg, raw_feat.shape[1])
-        model.load_state_dict(torch.load(ens_dir / f"full_seed{seed}.pt", map_location="cpu", weights_only=True))
-        full_member_preds.append(predict_indices_tta(model, scaled_test_full, test_cycles, last_indices, cfg, k_max=best_choice["k_max"]))
-
-    pred_cv20 = np.clip(np.mean(all_member_preds, axis=0) + best_choice["bias_shift"], 0.0, float(cfg["cap"]))
-    pred_full4 = np.clip(np.mean(full_member_preds, axis=0) + best_choice["bias_shift"], 0.0, float(cfg["cap"]))
-
-    m_cv20 = compute_metrics(pred_cv20, y_test_true)
-    m_full4 = compute_metrics(pred_full4, y_test_true)
+    pred_locked = np.clip(np.mean(member_preds, axis=0) + best_choice["bias_shift"], 0.0, float(cfg["cap"]))
+    m_locked = compute_metrics(pred_locked, y_test_true)
 
     official = {
         "evaluated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "protocol": "Official FD001 test, 100 engines (last observed cycle), uncapped truth RUL_FD001.txt, predictions clipped to [0, cap]",
+        "reported_variant": variant,
         "cap": cfg["cap"],
         "config": cfg,
         "k_max": best_choice["k_max"],
         "bias_shift": best_choice["bias_shift"],
         "oof_cv": best_choice["oof_metrics"],
-        "official_test_cv20": m_cv20,
-        "official_test_full_refit4": m_full4,
+        f"official_test_{variant}": m_locked,
     }
     (ART_DIR / "official.json").write_text(json.dumps(official, indent=2) + "\n", encoding="utf-8")
 
@@ -749,9 +750,8 @@ def run_final_and_official(evaluate_official: bool = False) -> dict[str, Any]:
         "engine_id": np.arange(1, len(y_test_true) + 1),
         "last_cycle": test_cycles[last_indices],
         "true_rul": y_test_true,
-        "pred_cv20": pred_cv20,
-        "pred_full4": pred_full4,
-        "err_cv20": pred_cv20 - y_test_true,
+        f"pred_{variant}": pred_locked,
+        f"err_{variant}": pred_locked - y_test_true,
     })
     per_eng.to_csv(ART_DIR / "per_engine.csv", index=False)
 
@@ -763,17 +763,16 @@ def run_final_and_official(evaluate_official: bool = False) -> dict[str, Any]:
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6.5, 5.5))
-    ax.scatter(y_test_true, pred_cv20, alpha=0.8, s=28)
+    ax.scatter(y_test_true, pred_locked, alpha=0.8, s=28)
     ax.plot([0, 150], [0, 150], "r--", lw=1.2)
     ax.set_xlabel("True RUL (uncapped)")
-    ax.set_ylabel("Predicted RUL (LSTM v7)")
-    ax.set_title(f"LSTM v7 Official FD001 (RMSE={m_cv20['rmse']:.2f}, NASA={m_cv20['nasa_score_sum']:.1f})")
+    ax.set_ylabel(f"Predicted RUL (LSTM v7 {variant})")
+    ax.set_title(f"LSTM v7 ({variant}) Official FD001 (RMSE={m_locked['rmse']:.2f}, NASA={m_locked['nasa_score_sum']:.1f})")
     fig.tight_layout()
     fig.savefig(plots_dir / "pred_vs_true.png", dpi=140)
     plt.close(fig)
 
-    print(f"[E6] OFFICIAL TEST CV20: RMSE={m_cv20['rmse']:.4f} MAE={m_cv20['mae']:.4f} NASA={m_cv20['nasa_score_sum']:.2f}", flush=True)
-    print(f"[E6] OFFICIAL TEST FULL4: RMSE={m_full4['rmse']:.4f} MAE={m_full4['mae']:.4f} NASA={m_full4['nasa_score_sum']:.2f}", flush=True)
+    print(f"[E6] OFFICIAL TEST ({variant}): RMSE={m_locked['rmse']:.4f} MAE={m_locked['mae']:.4f} NASA={m_locked['nasa_score_sum']:.2f}", flush=True)
     return official
 
 

@@ -37,11 +37,14 @@ Generated from saved artifacts via `python -m evaluation.results_table`:
 | Model | RUL Cap | Test RMSE | Test MAE | NASA Score | Overestimation % | Artifact |
 |---|---:|---:|---:|---:|---:|---|
 | XGBoost 5-fold ensemble (champion, `@production`) | 130 | 10.786 | 8.204 | 168.82 | 53.0% | `artifacts/reference_fd001/comparison.json` |
-| LSTM v7 GPU 20-model ensemble (Workstream E) | 130 | 11.811 | 9.037 | 220.51 | 54.0% | `artifacts/lstm_v7/official.json` |
+| LSTM v7 GPU 20-model ensemble (CV20, reported) | 130 | 11.811 | 9.037 | 220.51 | 54.0% | `artifacts/lstm_v7/official.json` |
+| LSTM v7 GPU 4-seed full refit (also scored, R10) | 130 | 17.231 | 13.397 | 609.64 | 80.0% | `artifacts/lstm_v7/official.json` |
 | Conv1D-BiLSTM-Attention 5-fold (archived v6) | 125 | 14.323 | 10.836 | 305.49 | 47.0% | `artifacts/lstm/metrics.json` |
 | LSTM nested CPU-study candidate (8 epochs) | 125 | 15.644 | 11.637 | 319.03 | 28.0% | `artifacts/lstm_official/comparison.json` |
 | Published ref: Li et al. (2018) Deep CNN *(unverified primary PDF)* | 125 | 12.610 | — | 273.70 | — | `artifacts/reference_fd001/comparison_table.md` |
 | Published ref: Zheng et al. (2017) LSTM *(unverified primary PDF)* | 130 | 16.140 | — | 338.00 | — | `artifacts/reference_fd001/comparison_table.md` |
+
+> **Protocol honesty (R10) & overestimation risk (R13):** During the initial E6 run, both the 20-model CV ensemble (`11.811` RMSE, `54.0%` overestimation) and the 4-seed full refit (`17.231` RMSE, bias `+9.01`, `80.0%` overestimation) were scored once; CV20 was reported because fixed-epoch full refitting without early stopping drifted far too optimistic. Future runs lock `reported_variant` in `protocol.json` before evaluation so only one variant is ever scored. In predictive maintenance, **late (optimistic / overestimating) predictions are the dangerous ones** because predicting more cycles than remain risks scheduling maintenance after catastrophic failure — which is why NASA PHM08 penalizes positive errors exponentially harder than early warnings (and why FastAPI classifies status conservatively from `rul_low`).
 
 The official test was already known during this project. See `artifacts/lstm_official/` for per-engine predictions and `artifacts/lstm_study/` for the nested validation records, uncertainty intervals, configurations and plots. These generated artifacts are local and ignored by Git.
 

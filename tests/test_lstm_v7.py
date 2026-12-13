@@ -69,3 +69,14 @@ def test_no_test_file_reads_outside_official_eval() -> None:
             fn_src = ast.get_source_segment(src, node) or ""
             assert "test_FD001.txt" not in fn_src, f"test_FD001.txt referenced in {node.name}"
             assert "RUL_FD001.txt" not in fn_src, f"RUL_FD001.txt referenced in {node.name}"
+
+
+def test_protocol_locks_single_official_variant() -> None:
+    """R10: protocol.json must lock one reported_variant and run_final_and_official must score only that variant."""
+    src = (ROOT / "ml" / "lstm" / "v7.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    by_name = {n.name: ast.get_source_segment(src, n) or "" for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    assert '"reported_variant": "cv20"' in by_name["write_protocol"]
+    eval_src = by_name["run_final_and_official"]
+    assert 'protocol.get("reported_variant")' in eval_src
+    assert '"official_test_full_refit4": m_full4' not in eval_src
