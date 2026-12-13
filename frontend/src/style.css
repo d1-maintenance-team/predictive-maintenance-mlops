@@ -924,3 +924,10 @@ html, body { background: linear-gradient(180deg, #1F7FA8 0%, #A8D3D2 62%, #FDD7A
 .editorial-hero { width: min(620px, 46vw); }
 .hero-sub { max-width: 410px; }
 .live-sheet .scene-index, .diagram-band .scene-index { color: #B2471F; }
+
+/* hero as in the reference: four-line headline at the left, larger mark */
+.editorial-hero { width: min(560px, 38vw); }
+.editorial-hero h1 { font-size: clamp(2.6rem, 5.4vw, 6.2rem); line-height: 0.98; letter-spacing: -0.025em; margin-bottom: 1.4rem; }
+.hero-sub { max-width: 560px; font-size: clamp(1.05rem, 1.45vw, 1.4rem); }
+.brand-logo { width: 54px; height: 54px; }
+.brand { font-size: 0.88rem; }

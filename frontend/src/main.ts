@@ -401,7 +401,7 @@ function init3D(): void {
     // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
     camCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-13.95, -2.36, 6.45), // 0 hero: close front three-quarter from just below the wing (image mirrored: nose to the right)
+        new THREE.Vector3(-14.25, -3.45, 5.75), // 0 hero: close front three-quarter from just below the wing (image mirrored: nose to the right)
         new THREE.Vector3(-8.5, 1.6, 11.0), // 1 closing in
         r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
         r(-0.25, 0.45, 3.4), //                  3 HPC close-up
@@ -416,7 +416,7 @@ function init3D(): void {
     );
     lookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-2.55, -1.45, 2.75),
+        new THREE.Vector3(-2.72, -1.25, 2.88),
         new THREE.Vector3(A.x * 0.6 - 0.4 * k, A.y * 0.6, A.z * 0.6),
         // engine kept on the left half of the (mirrored) frame, text column on the right
         r(-0.55, 0, 0),
