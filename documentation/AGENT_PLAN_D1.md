@@ -890,4 +890,35 @@ The user still sees AI slop. Problems found in the current `documentation/eviden
 2. §12.2 palette → §12.3 realistic plane → §13.2 de-slop (do these three together, as one frontend pass).
 3. F9 (§12.4) → final check.
 
+13.5 is done inside step 2 (the frontend pass); 13.5.2 and 13.5.3 can be done first since they are small.
+
 Append `## Second-review run summary (§12 + §13)` to `AGENT_LOG.md` (same 6-item format), with before/after screenshots for every G item and for the frontend.
+
+### 13.5 Extra user requests (do them in the same frontend pass as 13.2)
+
+**1. Explain with diagrams, not text arrows.** Replace every text arrow chain in the frontend (e.g. "drift → retraining → …") with real visuals in the §12.2 palette. Follow the `dataviz` rules and the frontend skills. One short sentence per diagram, no more.
+- **Pipeline architecture diagram:** sensors → MQTT/Mosquitto (TLS) → Node-RED → Kafka (KRaft) → consumer → FastAPI model → InfluxDB → Grafana, with MLflow and Evidently attached. Short labels. Highlight the live data as it flows (the animated path or packet follows the real order).
+- **Drift → retraining diagram:**
+  1. a reference vs live sensor distribution chart, with the drift threshold;
+  2. the decision gate (retrain / don't retrain);
+  3. the new model registered in MLflow;
+  4. the champion swap.
+
+  Use real numbers from `/api/drift` wherever possible, with a clear "exemple" label when a value is illustrative.
+- **Small charts where they help:**
+  - one engine's RUL curve with the 20/50 threshold bands (live from `/api/engine/{id}/history`);
+  - a model comparison bar chart (from `/api/model-card`).
+
+**2. LSTM display.** Show only **"LSTM v7 (GPU)"** next to XGBoost and the two papers; remove "LSTM v6 (archive)".
+- First check whether v6 is still active anywhere: served by FastAPI, an MLflow alias, used by `monitoring/retrain_pipeline.py`, or used by tests or scripts.
+- If it is, keep it and explain why in the log.
+- Otherwise, remove it from the frontend and from `/api/model-card` (update the tests), and keep it only in the README "history" section.
+
+**3. Project name — the user rejects "CycleLeft".**
+- Propose **5 new names** in `documentation/NAME_OPTIONS.md`:
+  - short and easy to say in both French and English;
+  - related to engine life / remaining cycles / HPC;
+  - each with a one-line meaning;
+  - each with a check that no known product or brand uses it. Do a web search and record what was found; mark it "unverified" if the search is not possible.
+- Mark it **NEEDS USER REVIEW** and **do not rename anything** until the user chooses.
+- Meanwhile, make the name a **single constant** (e.g. `PROJECT_NAME` in a shared config read by the frontend build, FastAPI's `title`, `build_dashboards.py` for the folder and dashboard titles, and a README placeholder or generator), so the final rename is one change everywhere. Add a test that no hard-coded "CycleLeft" remains outside that constant.
