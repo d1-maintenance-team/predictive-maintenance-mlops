@@ -98,19 +98,26 @@ export function buildAirplane(
       "/models/a320.glb",
       (gltf) => {
         const model = gltf.scene;
-        // Raw GLB coords: X=wingspan [-634..636], Y=nose(+565)..tail(-784), Z=up(-304)..belly(+101)
-        // Rotate X +90 deg then Y -90 deg -> Nose=-X, Tail=+X, Up=+Y, Wings=±Z
-        const pivot = new THREE.Group();
+        // Orient GLB so Nose=-X, Tail=+X, Up=+Y, Wings=±Z
         model.rotation.set(Math.PI / 2, 0, 0);
         const wrapper = new THREE.Group();
         wrapper.rotation.set(0, -Math.PI / 2, 0);
         wrapper.add(model);
-        pivot.add(wrapper);
+        wrapper.updateMatrixWorld(true);
 
-        const scale = 15.6 / 1348.7; // ~0.011567 -> exact 15.6-unit fuselage length
+        // Compute true world bounding box (respecting any internal GLB node scale!)
+        const box = new THREE.Box3().setFromObject(wrapper);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 15.6 / maxDim;
+
+        const pivot = new THREE.Group();
+        wrapper.position.sub(center);
+        pivot.add(wrapper);
         pivot.scale.setScalar(scale);
-        // Align left engine nacelle center onto leftAnchor (-0.35, -0.82, 2.35)
-        pivot.position.set(0.52, -0.05, 0.0);
+        // Align left underwing nacelle directly onto leftAnchor (-0.35, -0.82, 2.35)
+        pivot.position.set(1.2, 0.35, 0.0);
 
         // Apply ARGUS-X warm-ivory metallic clearcoat & cutaway clip plane
         model.traverse((obj) => {

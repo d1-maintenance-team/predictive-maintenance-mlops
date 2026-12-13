@@ -60,7 +60,7 @@ def text(pid: int, title: str, content: str, pos: dict, desc: str) -> dict:
 def stat(
     pid: int, title: str, query: str, unit: str, thresh: dict, pos: dict, desc: str, *,
     color_mode: str = "value", graph_mode: str = "none", links: list[dict] | None = None,
-    mappings: list[dict] | None = None,
+    mappings: list[dict] | None = None, fields_regex: str = "",
 ) -> dict:
     defaults: dict = {"unit": unit, "noValue": NO_VALUE, "thresholds": thresh}
     if links:
@@ -71,7 +71,7 @@ def stat(
         "id": pid, "type": "stat", "title": title, "description": desc, "gridPos": pos,
         "datasource": DS_REF, "targets": _flux(query),
         "fieldConfig": {"defaults": defaults, "overrides": []},
-        "options": {"colorMode": color_mode, "graphMode": graph_mode, "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
+        "options": {"colorMode": color_mode, "graphMode": graph_mode, "reduceOptions": {"calcs": ["lastNotNull"], "fields": fields_regex, "values": False}},
     }
 
 
@@ -226,7 +226,7 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
         stat(2, "Flotte", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 0, "y": 5}, "Nombre total de moteurs distincts ayant au moins une prédiction."),
         stat(3, "Critiques", q_crit, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "red", "value": 1}]}, {"h": 4, "w": 4, "x": 4, "y": 5}, f"Moteurs dont la RUL prédite est inférieure à {crit} cycles. Cliquer pour ouvrir la vue dédiée.", color_mode="background", links=[{"title": "Voir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
         stat(4, "RUL min", q_low, "cycles", _rul_thresh(crit, warn), {"h": 4, "w": 4, "x": 8, "y": 5}, "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.", links=[{"title": "Ouvrir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
-        stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 4, "x": 12, "y": 5}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}]),
+        stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 4, "x": 12, "y": 5}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}], fields_regex="/.*/"),
         stat(9, "RMSE direct (cap 130)", q_rmse, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 4, "x": 16, "y": 5}, "RMSE direct (tous cycles, vérité plafonnée à 130 cycles, cohérente avec le plafond du modèle)."),
         stat(11, "RMSE dernier cycle", q_rmse_last, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 13}, {"color": "red", "value": 16}]}, {"h": 4, "w": 4, "x": 20, "y": 5}, "RMSE sur le dernier cycle rejoué de chaque moteur (protocole officiel FD001 = 10.79 cycles)."),
         maintenance_table(8, "File de maintenance", q_tbl, crit, warn, {"h": 14, "w": 24, "x": 0, "y": 9}, "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire."),
