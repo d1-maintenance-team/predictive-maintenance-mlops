@@ -24,3 +24,8 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
   - `pytest -q tests/test_order_and_delay.py` → `2 passed` (1.70s).
   - Live replay with `LATE_HORIZON=30` on engines `3,4,5` and `6` with all fault injections enabled produced non-zero counters in InfluxDB: `{'out_of_order_fixed': 12, 'duplicates_ignored': 2, 'late_dropped': 1}`, and Node-RED logs showed `[warn] [function:Validate schema and sensor bounds] Rejected telemetry ... sensor s4=9999 outside training bounds [1376.326, 1447.414]`.
   - Restored `consumer` to default `LATE_HORIZON=400`.
+
+## A3 — MQTT → Kafka Routing (Deferred per Plan §2 A3)
+
+- **Decision:** Deferred optional `streaming/mqtt_kafka_bridge.py` per `AGENT_PLAN_D1.md` §2 A3 ("Do this only after A1, A2, A4, A5 and the B workstream are done. If you skip it, document the current design in the README in two sentences.").
+- **Updated:** `README.md` with two sentences documenting the current `Mosquitto -> Node-RED (validation) -> FastAPI /telemetry/publish -> Kafka (keyed by engine_id)` routing design.

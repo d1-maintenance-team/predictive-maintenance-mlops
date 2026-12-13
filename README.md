@@ -8,7 +8,7 @@ Copy `.env.example` to `.env` and set the three password/token values. Place the
 
 Run `docker compose up -d --build --wait`. Open http://localhost:8000 for the engine cutaway and use the wheel, trackpad, slider or keyboard to reach the high-pressure compressor. Select an engine and open Grafana. Credentials are stored in the local `.env`. The API health endpoint reports the loaded model and version.
 
-Publish sample telemetry with `python -m simulator.replay_mqtt --engines 31 --rate 1 --limit 60`. The Grafana dashboard uses the last 30 minutes and refreshes every five seconds. Node-RED validates the telemetry and FastAPI publishes Kafka records keyed by engine ID. The consumer records RUL and sensor data in InfluxDB.
+Publish sample telemetry with `python -m simulator.replay_mqtt --engines 31 --rate 1 --limit 60`. The Grafana dashboard uses the last 30 minutes and refreshes every five seconds. For MQTT-to-Kafka routing, Node-RED subscribes to `turbofan/raw/+`, enforces per-sensor training bounds, and POSTs valid JSON to FastAPI's `/telemetry/publish` endpoint rather than running a separate bridge service. FastAPI then produces each event to Kafka topic `turbofan-telemetry` keyed by `engine_id`, and the rolling consumer records RUL and sensor data in InfluxDB.
 
 ```mermaid
 flowchart LR
