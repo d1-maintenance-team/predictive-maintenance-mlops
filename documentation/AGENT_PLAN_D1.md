@@ -651,3 +651,69 @@ Add a section `## Overnight run summary (2026-12-13)` with:
 4. A list of "Decisions taken without the user".
 5. A list of "NEEDS USER REVIEW" items, each with the exact URL or file to open.
 6. The commands to reproduce the demo tomorrow (`scripts/demo.ps1` if F10 is done, otherwise the manual steps).
+
+---
+
+## 11. Post-overnight review — fixes and frontend redesign (2026-12-13)
+
+The user reviewed the overnight run. What was done is accepted, with the fixes below. Do them in this order. All of §0, §7 and §10.1 still apply (no push, no `down -v`, no official-test re-runs, commit per passing step, full pytest with no ignores before each commit).
+
+### 11.1 Honesty and protocol fixes (do first)
+
+- **R10 — Two models were scored on the official test, not one.** `ml/lstm/v7.py` (`--evaluate-official`) scored both `official_test_cv20` (11.81) and `official_test_full_refit4` (17.23), and the report quotes only the better one. Reporting the better of two test scores is selection on the test set. Do **not** re-run anything. Instead:
+  1. In `AGENT_LOG.md`, `README.md` and `DEFENSE_NOTES.md`, state plainly that both variants were scored once, give both numbers, and say that CV20 was reported. Explain that the full refit ran far too optimistic (bias +9.0, 80 % overestimation), which is a known risk of refitting without early stopping.
+  2. Change `v7.py` so that future runs fix the reported variant in `protocol.json` *before* evaluation and score only that variant. Add a test for this.
+- **R11 — The 7.5 h idle gap is not explained.** The Optuna search stopped at trial 17 (02:27) and restarted at 10:04. Add one honest paragraph to the overnight summary: what stopped it (the MLflow call hanging? Docker being stopped?), and the change that prevents it (`SKIP_MLFLOW`, HTTP timeout).
+- **R12 — Bring the stack back up and check it.** Docker Desktop was not running at review time (FastAPI on :8000 refused connections). Start it, run `docker compose up -d --wait`, then confirm: all 9 containers healthy, `/api/model-card` lists **LSTM v7 = 11.81** (not only v6 14.32), `/api/engines?dataset=test` = 100, and the Grafana Fleet Health dashboard is populated.
+- **R13 — Overestimation.** LSTM v7 overestimates on 54 % of engines, and the champion should be checked too. Add the overestimation % per model to `results_table.py` and the README, with one sentence on why late (optimistic) predictions are the dangerous ones in maintenance. Do not tune anything on the test set.
+
+### 11.2 Unfinished items
+
+- **F4** least-privilege InfluxDB tokens, **F5** Kafka DLQ, **F6** extra drift scenarios, **F9** Node-RED stuck/jump rules. Do them in that order; each is time-boxed to 45 min and logged as BLOCKED if stuck. None of them may break the existing tests.
+
+### 11.3 Frontend redesign — REQUIRED: use the user's frontend skills
+
+The current frontend works but looks unfinished. Problems seen in `documentation/evidence/frontend_scene_*.png`:
+- scenes 3 and 6 are washed out (white, overexposed background, with the camera sitting inside the nacelle);
+- blades are raw boxes; stray black and teal squares float around; the combustor is a flat yellow egg or ring;
+- a black band cuts the bottom ~12 % of the viewport;
+- the palette is the generic "near-black + amber + teal" default;
+- the text cards are generic glass boxes.
+
+**Skills to load and follow before touching code.** Read each `SKILL.md` (and its references) from `C:\Users\yassi\skills\frontend-skills\skills\`:
+
+| Need | Skill folder |
+|---|---|
+| Palette (mandatory) | `palette-from-source`, `taste-skill` |
+| Kill AI slop and audit the UI | `impeccable`, `unslop-editorial-hero`, `web-design-guidelines` |
+| The scroll story itself | `scroll-built-3d-story`, `gsap-scrolltrigger`, `gsap-timeline`, `gsap-performance`, `design-motion-principles` |
+| Three.js quality | `threejs-lighting`, `threejs-materials`, `threejs-geometry`, `threejs-postprocessing`, `threejs-performance` |
+| Checking the result | `playwright-cli`, `webapp-testing` |
+
+The Blender-only skills (`camera-cinematography`, `lowpoly-style`, `qa-review`, `blender-web-pipeline`) are optional; use them only if you actually work in Blender.
+
+**Colours — the user's explicit request.** Choose an **eye-catching palette that makes the viewer pay attention to the details**. No AI slop: no purple/blue SaaS gradients, no "near-black + one acid accent", no cream + terracotta, no glassmorphism everywhere, no eyebrow spam.
+1. Follow `palette-from-source`. Sample a real turbofan / HPC image (a free-licence photo, or a render of our own model with proper PBR metal), and snap the clusters to Radix steps using the skill's script. Record the source image and its licence in `frontend/PALETTE.md`.
+2. Give colour a **meaning**. Metal and neutral steps carry the structure. One strong, saturated "attention" hue is used **only** on what matters: the HPC stage, the live RUL number and the critical state. A second, cooler hue marks data and the pipeline. The RUL scale (healthy → warning → critical) must map to B4's thresholds 50/20 and must stay distinguishable for colour-blind viewers (check it with the dataviz rules or a simulator).
+3. Produce **3 candidate palettes**, each with a Playwright screenshot of scenes 0, 3 and 8. Pick one using the `taste-skill` criteria, write the reasoning in `PALETTE.md`, and keep the other two screenshots under `documentation/evidence/palette_candidates/` so the user can switch.
+4. All body text must meet WCAG AA contrast; the scene must work in both the hero (dark) and the cutaway (lit) states.
+
+**3D and layout fixes:**
+- Lighting: ACES Filmic tone mapping, a sensible exposure, an environment map (PMREM from a generated room or a free HDRI), and metal/roughness PBR on the blades. That removes the white wash-out.
+- Blades: tapered and twisted (an extruded aerofoil profile on an `InstancedMesh`), not boxes. The combustor should be an annular can ring with a subtle emissive glow.
+- Camera: a scripted dolly path, never clipping inside the nacelle walls. Use the nacelle clipping-plane cutaway as the transition.
+- Remove the stray square particles, or make them meaningful (sensor data flowing along the shaft) and small.
+- Fix the bottom black band: the canvas must fill the viewport on every scene.
+- Typography: keep Archivo; use Architects Daughter only for the hand-drawn annotations, not for every label.
+- Copy stays short (scene list in §5); FR default with the EN toggle.
+- Scene 6 must show **LSTM v7 = 11.81**, XGBoost = 10.79 and the two papers, read live from `/api/model-card`.
+
+**Accept:**
+- New Playwright screenshots of all scenes (0–8) in `documentation/evidence/`, with zero console errors.
+- Every `impeccable` audit item passes, or is listed with a reason why not.
+- Lighthouse performance ≥ 80 on desktop; JS bundle < 900 KB gzipped; 60 fps on the RTX 3080 laptop (and acceptable with reduced motion).
+- Mark the result **NEEDS USER REVIEW** with the URL, plus `PALETTE.md`.
+
+### 11.4 Order and report
+
+R10 → R11 → R12 → R13 → 11.3 frontend → F4 → F5 → F6 → F9 → final check. At the end, append `## Post-review run summary` to `AGENT_LOG.md`, in the same 6-item format as §10.4, plus the chosen palette with its hex codes and the 3 candidate screenshots.
