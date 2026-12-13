@@ -131,3 +131,8 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **R7 (Clean Docker container names):** Ran `docker compose up -d --force-recreate --wait grafana fastapi` → all 9 containers healthy with clean `d1-pm-*` names (`d1-pm-grafana`, `d1-pm-fastapi`, `d1-pm-consumer`, `d1-pm-drift-monitor`, `d1-pm-mlflow`, `d1-pm-nodered`, `d1-pm-mosquitto`, `d1-pm-kafka`, `d1-pm-influxdb`).
 - **R8 (No test ignores):** Ran full `pytest -q tests` with zero `--ignore` flags (`43 passed, 1 skipped, 2 warnings`).
 - **R9 (Clean tree & `--check`):** Verified `infrastructure/grafana/build_dashboards.py --check` passes (`OK: 5 generated Grafana files match exactly`) and committed all pending files including `documentation/AGENT_PLAN_D1.md`.
+
+## Workstream E — LSTM v7 GPU Pipeline (E1–E4)
+- **E1 (GPU Enabled in `.venv`):** Installed `torch==2.14.1+cu126` and `optuna==5.1.0` into `.venv` (Dockerfile CPU wheel untouched). Verified `torch.cuda.is_available() == True` on `NVIDIA GeForce RTX 3080 Laptop GPU` (8 GB VRAM).
+- **E2 (Locked Protocol):** Generated and committed `artifacts/lstm_v7/protocol.json` before any training run (5 outer engine folds, 3 inner engine folds on fold 0, `active_multi` cuts, 4 seeds `[42, 73, 101, 202]`, search space, and locked CV decision rule).
+- **E3/E8 (`ml/lstm/v7.py` + `tests/test_lstm_v7.py`):** Implemented GPU AMP + AdamW + OneCycleLR + SWA + zero-padded masked windows + normalized age input + 3 causal feature modes (`raw`, `raw_ema10`, `raw_delta_baseline`). Verified causality and zero test-set leakage tests pass.
