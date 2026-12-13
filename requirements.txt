@@ -11,6 +11,6 @@ paho-mqtt
 kafka-python
 influxdb-client
 mlflow
-evidently
+evidently==0.7.23
 requests
 pytest
