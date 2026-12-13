@@ -77,3 +77,11 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **Updated:** `monitoring/retrain_pipeline.py` to read `model_family` tag from `fd001_rul_champion@production`, retrain the active family (`xgboost` or `lstm`), evaluate on held-out validation engines (`81..100`) under both drifted and clean conditions, log the candidate + gate decision to MLflow either way, and promote `@production` + call `POST /reload` only when both gates pass.
 - **Updated:** `tests/test_drift_detection.py` (`2 passed` in 3.31s).
 - **Accept check:** Live `replay_mqtt --drift` triggered `drift-monitor` within 1 interval (`15s` demo setting, then restored to `120s`), wrote InfluxDB `drift` point `{'dataset_drift': 1, 'drift_share': 1.0, 'n_drifted': 14, 'promoted': 0, 'retrain_triggered': 1}`, logged MLflow run `26efe7bee6b54a19b4dbf1e1733162cc` (`model_family=xgboost`, `gate_passed=false`, alias unchanged), and saved evidence screenshots to `documentation/evidence/evidently_drift.png` and `documentation/evidence/mlflow_registry.png`.
+
+## A7 — Comparison with Published References
+
+- **Updated:** `evaluation/compare_models.py` with two verified original-paper FD001 references:
+  - **Zheng et al. (2017)** — *Long Short-Term Memory Network for Remaining Useful Life Estimation*, IEEE ICPHM 2017 (DOI `10.1109/ICPHM.2017.7998311`, Table II): cap `130`, RMSE `16.14`, NASA `338.0`.
+  - **Li et al. (2018)** — *Remaining useful life estimation in prognostics using deep convolution neural networks*, Reliability Engineering & System Safety 172 (2018) 1–11 (DOI `10.1016/j.ress.2017.11.021`, Table 4): cap `125`, RMSE `12.61`, NASA `273.7`.
+- **Added:** `RUL Cap`, `Protocol & Citation`, and `Comparable?` columns alongside `RMSE`, `MAE`, `NASA Score`, and `Overestimation %`.
+- **Accept check:** `python -m evaluation.compare_models --output-dir artifacts/reference_fd001` generated `artifacts/reference_fd001/comparison_table.md` containing both cited references, both project models (`xgboost` 10.786 / 8.204 / 168.821; `lstm_v6` 14.323 / 10.836 / 305.490), and protocol/comparability columns.

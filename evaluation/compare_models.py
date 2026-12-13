@@ -20,15 +20,31 @@ from ml.xgboost.features import load_cmapss as load_xgb_cmapss
 from ml.xgboost.predict import predict_frame
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = {
-    "name": "LSTM (Zheng et al., ICPHM 2017)",
-    "rmse": 16.14,
-    "mae": None,
-    "nasa_score": 338.0,
-    "overestimation_percentage": None,
-    "source": "https://doi.org/10.1109/ICPHM.2017.7998311",
-    "protocol_note": "RMSE and NASA score are commonly reproduced as reported literature values. The original per-engine outputs and full preprocessing/clipping protocol were not available here, so this is a contextual reference, not a directly re-scored comparator.",
+PUBLISHED_REFERENCES = {
+    "published_zheng_2017": {
+        "name": "Zheng et al. (2017) — LSTM",
+        "citation": "S. Zheng, K. Ristovski, A. Farahat, C. Gupta, 'Long Short-Term Memory Network for Remaining Useful Life Estimation', IEEE ICPHM 2017 (DOI: 10.1109/ICPHM.2017.7998311, Table II)",
+        "rul_cap": 130,
+        "rmse": 16.14,
+        "mae": None,
+        "nasa_score": 338.0,
+        "overestimation_percentage": None,
+        "protocol_note": "Official FD001 test (100 engines, last cycle); piecewise-linear training RUL cap=130; uncapped test truth.",
+        "comparable": "Contextual (reported literature metric; exact feature/clipping code unavailable)",
+    },
+    "published_li_2018": {
+        "name": "Li et al. (2018) — Deep CNN",
+        "citation": "X. Li, Q. Ding, J.-Q. Sun, 'Remaining useful life estimation in prognostics using deep convolution neural networks', Reliability Engineering & System Safety 172 (2018) 1-11 (DOI: 10.1016/j.ress.2017.11.021, Table 4)",
+        "rul_cap": 125,
+        "rmse": 12.61,
+        "mae": None,
+        "nasa_score": 273.7,
+        "overestimation_percentage": None,
+        "protocol_note": "Official FD001 test (100 engines, last window=30, 14 sensors); piecewise-linear RUL cap=125; 10-run average.",
+        "comparable": "Contextual (reported 10-run average; test-truth clipping not independently re-scored)",
+    },
 }
+REFERENCE = PUBLISHED_REFERENCES["published_zheng_2017"]
 
 
 def metrics(actual, prediction):
@@ -147,17 +163,59 @@ def compare(
         plt.close(fig)
 
     if include_reference:
-        results["published_zheng_2017"] = REFERENCE.copy()
+        for ref_key, ref_val in PUBLISHED_REFERENCES.items():
+            results[ref_key] = ref_val.copy()
     rows = []
     for name, result in results.items():
-        values = result.get("clip_at_zero", result)
-        rows.append({"model": name, "rmse": values.get("rmse"), "mae": values.get("mae"), "nasa_score": values.get("nasa_score"), "overestimation_percentage": values.get("overestimation_percentage"), "protocol_note": result.get("protocol_note", "Official test, one final observation per engine; project outputs clipped to nonnegative RUL for this table.")})
+        if name in PUBLISHED_REFERENCES:
+            rows.append({
+                "model": result["name"],
+                "rul_cap": result["rul_cap"],
+                "rmse": result["rmse"],
+                "mae": result["mae"],
+                "nasa_score": result["nasa_score"],
+                "overestimation_percentage": result["overestimation_percentage"],
+                "protocol_note": f"{result['protocol_note']} [{result['citation']}]",
+                "comparable": result["comparable"],
+            })
+        else:
+            values = result.get("clip_to_model_cap") or result.get("clip_at_zero", result)
+            cap = result.get("model_rul_cap")
+            rows.append({
+                "model": name,
+                "rul_cap": int(cap) if cap is not None else "n/a",
+                "rmse": values.get("rmse"),
+                "mae": values.get("mae"),
+                "nasa_score": values.get("nasa_score"),
+                "overestimation_percentage": values.get("overestimation_percentage"),
+                "protocol_note": f"Official FD001 test (100 engines, 1 final observation/engine); training RUL cap={int(cap) if cap is not None else 'n/a'}; uncapped official test truth; outputs clipped to [0, cap].",
+                "comparable": "Yes (re-scored locally on identical official test truth)",
+            })
     table = pd.DataFrame(rows)
     table.to_csv(out / "comparison_table.csv", index=False)
-    markdown = ["| Model | RMSE | MAE | NASA score | Overestimation % | Protocol |", "|---|---:|---:|---:|---:|---|"]
+    markdown = [
+        "| Model | RUL Cap | RMSE | MAE | NASA Score | Overestimation % | Protocol & Citation | Comparable? |",
+        "|---|---:|---:|---:|---:|---:|---|---|",
+    ]
     for row in rows:
-        fmt = lambda value: "n/a" if value is None else f"{value:.3f}" if isinstance(value, (int, float)) else str(value)
-        markdown.append("| " + " | ".join(fmt(row[column]) for column in ("model", "rmse", "mae", "nasa_score", "overestimation_percentage", "protocol_note")) + " |")
+        fmt = lambda value: "n/a" if value is None else f"{value:.3f}" if isinstance(value, float) else str(value)
+        markdown.append(
+            "| "
+            + " | ".join(
+                fmt(row[column])
+                for column in (
+                    "model",
+                    "rul_cap",
+                    "rmse",
+                    "mae",
+                    "nasa_score",
+                    "overestimation_percentage",
+                    "protocol_note",
+                    "comparable",
+                )
+            )
+            + " |"
+        )
     (out / "comparison_table.md").write_text("\n".join(markdown) + "\n", encoding="utf-8")
     report = {
         "dataset": "NASA C-MAPSS FD001",
