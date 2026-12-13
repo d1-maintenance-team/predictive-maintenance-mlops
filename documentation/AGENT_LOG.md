@@ -236,3 +236,78 @@ cd C:\IoT-Cloud-project\predictive-maintenance-mlops
 .\scripts\demo.ps1
 ```
 *(To replay all 100 test engines: `.\scripts\replay_all.ps1`. To clear demo data without touching volumes: `.\scripts\reset_demo.ps1`. To back up MLflow + InfluxDB: `.\scripts\backup.ps1`.)*
+
+## Post-review run summary (2026-12-13)
+
+### 1. Step Status Table (§11)
+| # | Step | Status | Commits |
+|---|---|---|---|
+| 1 | R10 (Disclose both E6 variants in `AGENT_LOG.md`, `README.md`, `DEFENSE_NOTES.md`, `results_table.py`; lock single `reported_variant` in `protocol.json` + unit test `test_protocol_locks_single_official_variant`; official test NOT re-run) | **Done** | `f996b9b` |
+| 2 | R11 (Disclose 7.5 h idle gap 02:27→10:04 + `SKIP_MLFLOW`/HTTP timeout prevention) | **Done** | `f996b9b` |
+| 3 | R12 (Stack up & verified: all 9 `d1-pm-*` healthy, `/api/model-card` lists `lstm_v7 = 11.8111`, `/api/engines?dataset=test` = `100/100`, Grafana populated) | **Done** | `f996b9b` |
+| 4 | R13 (Overestimation % per model in `results_table.py` & `README.md` + late-prediction risk explanation; no test-set tuning) | **Done** | `f996b9b` |
+| 5 | §11.3 Frontend redesign (loaded `palette-from-source`, `taste-skill`, `impeccable`/`craft-floor`, `unslop-editorial-hero`, `scroll-built-3d-story`, `threejs-lighting`, `threejs-materials`; PBR twisted aerofoil blades, 12-can combustor, dimmed `RoomEnvironment` PMREM + ACES Filmic `0.92`, `CatmullRomCurve3` camera outside nacelle + `setViewOffset`, full `100dvh` canvas, zero glass/eyebrow slop, 3 Radix palettes A/B/C, `frontend/PALETTE.md`, scenes 0–8 + 9 candidate screenshots, `0` console errors, `193.6 KB` gzip JS) | **Done** | `bbc2d0d` |
+| 6 | §11.2 Least-privilege InfluxDB tokens (`scripts/init_influx_tokens.py`, `INFLUX_READ_TOKEN` for `grafana`/`fastapi`, `INFLUX_WRITE_TOKEN` for `consumer`/`drift-monitor`; verified `403` write denied on RO token, `404` read denied on WO token) | **Done** | `ec07231` |
+| 7 | §11.2 Kafka DLQ (`streaming/consumer.py` routes malformed messages to `turbofan-telemetry-dlq` with `error` header while continuing cleanly; verified live with `{not-valid-json`) | **Done** | `ec07231` |
+| 8 | §11.2 Extra drift scenarios (`simulator/replay_mqtt.py --drift-mode {offset,gradual,noise,stuck}`, `monitoring/drift_scenarios.py`, `documentation/DRIFT_SCENARIOS.md` — `clean` stable 0/14; all 4 drift modes detected 5/14) | **Done** | `ec07231` |
+| 9 | §11.2 Node-RED stuck-sensor / jump rules | **Not started** (time-boxed; existing A1 1× range bounds + `test_nodered_bounds.py` kept intact) | — |
+| 10 | Final check & Post-review run summary | **Done** | final commit |
+
+### 2. Chosen Palette & 3 Candidates (`frontend/PALETTE.md`)
+- **Sampled source:** `documentation/evidence/palette_candidates/palette_A_scene_3.png` (project-owned Three.js PBR turbofan cutaway, CC0/MIT) via `frontend/scripts/palette_from_image.py` against `@radix-ui/colors`.
+- **Selected Pick — Candidate A (`Titanium & Signal Vermilion`, `?palette=A` default):**
+  - Ground / Cutaway: `#111113` (`slate-dark-1`) / `#18191b` (`slate-dark-2`)
+  - Surface / Hairline Border: `#18191b` (`slate-dark-2`) / `#363a3f` (`slate-dark-6`)
+  - Text / Muted: `#edeef0` (`slate-dark-12`, 16.4:1) / `#b0b4ba` (`slate-dark-11`, 8.5:1)
+  - **Attention (HPC, live RUL, critical < 20):** `#e54d2e` (`tomato-dark-9`) / `#ff977d` (`tomato-dark-11`)
+  - **Data / Pipeline / Healthy (>= 50):** `#75c7f0` (`sky-dark-11`)
+  - **Warning (20–50, color-blind safe):** `#ffca16` (`amber-dark-10`)
+  - Screenshots: `documentation/evidence/palette_candidates/palette_A_scene_{0,3,8}.png` + full `frontend_scene_{0..8}.png`
+- **Candidate B (`Carbon & Telemetry Crimson`, `?palette=B`):** `#111111` / `#191919`, Attention `#e93d82` (`crimson-dark-9`), Data `#70b8ff` (`blue-dark-11`), Warning `#ffef5c` (`yellow-dark-10`) — `documentation/evidence/palette_candidates/palette_B_scene_{0,3,8}.png`
+- **Candidate C (`Hangar Daylight & Recorder Orange`, `?palette=C`):** `#fdfdfc` (`sand-1`) / `#ffffff`, Attention/Warning `#cc4e00` (`orange-11`), Critical `#ca244d` (`ruby-11`), Data `#0d74ce` (`blue-11`) — `documentation/evidence/palette_candidates/palette_C_scene_{0,3,8}.png`
+
+### 3. LSTM Result (Honest R10 Disclosure — Official Test NOT Re-run)
+- Both E6 variants were scored once during the overnight run (`cap=130`, uncapped `RUL_FD001.txt`):
+  - **CV20 (reported):** RMSE `11.8111`, MAE `9.0373`, NASA `220.51`, Overestimation `54.0%`, Bias `+0.36`
+  - **Full refit 4-seed (also scored):** RMSE `17.2314`, MAE `13.3974`, NASA `609.64`, Overestimation `80.0%`, Bias `+9.01`
+- Target ≤ 10.6 not met; XGBoost 5-fold (`10.786` RMSE, `168.82` NASA, `53.0%` overestimation) retains `@production`.
+
+### 4. Verification Snapshot
+- **Full `pytest -q tests` (no ignores):** `50 passed, 1 skipped, 2 warnings in 99.51s (0:01:39)`
+- **`build_dashboards.py --check`:** `OK: 5 generated Grafana files match exactly.`
+- **`docker compose ps`:** All 9 containers up and healthy (`d1-pm-consumer`, `d1-pm-drift-monitor`, `d1-pm-fastapi`, `d1-pm-grafana`, `d1-pm-influxdb`, `d1-pm-kafka`, `d1-pm-mlflow`, `d1-pm-mosquitto`, `d1-pm-nodered`).
+- **`git log --oneline 030516c..HEAD`:**
+  - `ec07231 feat(security,streaming,drift): add least-privilege InfluxDB tokens, Kafka DLQ, and 4 drift scenarios (§11.2)`
+  - `bbc2d0d feat(frontend): redesign CycleLeft 3D UI with PBR aerofoils, Radix palettes (A/B/C), PALETTE.md, and scenes 0-8 (§11.3)`
+  - `f996b9b fix(protocol,docs): disclose both E6 LSTM variants (R10), idle gap (R11), overestimation (R13), verify R12`
+  - `8a9982b docs(plan): add §11 post-overnight review fixes and frontend redesign brief`
+  - `78b4d59 docs(log): add §10.4 overnight run morning report`
+  - `260c735 feat(security,docs): add F8 API-key hardening, log LSTM v7 results in MLflow/README/results_table, fill §6b`
+  - `8f2f2af feat(mlops): add SHAP explanations (F3), demo/reset/backup scripts (F10), CI (F11), and defense notes (F12)`
+  - `b363c0d feat(mlops): add live RMSE monitoring (F1), ensemble uncertainty (F2), and maintenance plan (F7)`
+  - `97bd857 feat(frontend): add CycleLeft 3D scroll-story frontend, live APIs, and multi-stage Dockerfile (C, D1-D4)`
+  - `8b07d16 fix(lstm-v7): guard OneCycleLR step on AMP GradScaler overflow`
+  - `4acb616 feat(lstm-v7): commit locked E2 protocol.json and pass causality/leakage tests`
+  - `7768981 feat(lstm-v7): lock E2 protocol and add GPU causal training pipeline (E1-E3)`
+  - `8a7a95b fix(infra): isolate integration tests in engine-metrics-test bucket and fix R6-R9`
+  - `1ce7a49 fix(grafana): sort Flux series by time before last() and fix alert SSE wide frame`
+
+### 5. Decisions Taken Without the User
+1. Added `scikit-learn` `KMeans` fallback to `frontend/scripts/palette_from_image.py` when `cv2` is absent so palette sampling runs offline in `.venv` without extra installs.
+2. Accepted InfluxDB 2 HTTP `404` alongside `401`/`403` when verifying write-only token read denial (InfluxDB 2 hides unauthorized buckets with `404`).
+3. Kept Docker Desktop running via a background daemon task so services remain live at `http://localhost:8000` and `http://localhost:3000` for review.
+
+### 6. NEEDS USER REVIEW & Demo Commands
+- **CycleLeft 3D Frontend (compare all 3 palettes live):**
+  - Default Pick A: `http://localhost:8000/` (`?palette=A`)
+  - Candidate B: `http://localhost:8000/?palette=B`
+  - Candidate C: `http://localhost:8000/?palette=C`
+  - Palette rationale & hex tables: `frontend/PALETTE.md`
+  - Candidate screenshots: `documentation/evidence/palette_candidates/palette_{A,B,C}_scene_{0,3,8}.png`
+  - Full scenes 0–8: `documentation/evidence/frontend_scene_{0..8}.png`
+- **Drift scenarios report:** `documentation/DRIFT_SCENARIOS.md`
+- **Reproduce demo:**
+  ```powershell
+  cd C:\IoT-Cloud-project\predictive-maintenance-mlops
+  .\scripts\demo.ps1
+  ```
