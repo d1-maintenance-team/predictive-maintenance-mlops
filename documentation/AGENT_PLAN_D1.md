@@ -31,7 +31,7 @@ Read this whole file before acting. Execute the workstreams in the order given i
      3. **Serve the best model via FastAPI** and **display the RUL of every engine in Grafana**.
      4. **Monitor data drift with Evidently and trigger a retraining.**
    - Tools: Kafka, MLflow, drift, Python, FastAPI, Evidently, Grafana.
-   - Team: Jihan Benzerkane and Maroua Arbouni.
+   - Team: Jihane Benzerkane and Maroua Arbouni.
 
 **Do NOT use `C:\IoT-Cloud-project\TP_D1_Predictive_Maintenance.pdf` as a source of requirements, thresholds, code or numbers.** The user says it may be wrong. Ignore its exercises, its suggested thresholds (20/25/50), its "cap 125" rule, its ports, its file layout and its reference numbers. Anything in this plan that is not in the two sources above is a **design choice** made for quality, and is labelled as such.
 
@@ -280,7 +280,7 @@ Use the name for the frontend title, the FastAPI `title`, the Grafana folder and
 | 5 | 58–70 % | Particles flow through 6 floating nodes. | Replay → **MQTT** (TLS) → **Node-RED** (validate) → **Kafka KRaft** → **FastAPI** (predict) → **InfluxDB** → **Grafana** · "Late and out-of-order messages are re-sorted by cycle." |
 | 6 | 70–82 % | Window brackets slide along a sensor line; bars rise. | "Each prediction reads a window of recent cycles." · "Normalized per operating regime." · "Two models compared: XGBoost vs LSTM." · RMSE bars for our models and the published references (from `/api/model-card`). |
 | 7 | 82–90 % | An amber wave distorts the particles. | "Sensors drift → Evidently detects it → retrain → promote only if better." · live drift share (from `/api/drift`) |
-| 8 | 90–100 % | Back to the HPC close-up, coloured by live RUL. | Engine selector · big RUL + status chip · mini RUL-vs-cycle sparkline · latest alerts · **"Open Grafana dashboard ↗"** (`/d/fleet-health?var-engine_id=<id>`) · footer: Jihan Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027 · "Schematic engine, not to scale. Data: NASA C-MAPSS (simulated)." |
+| 8 | 90–100 % | Back to the HPC close-up, coloured by live RUL. | Engine selector · big RUL + status chip · mini RUL-vs-cycle sparkline · latest alerts · **"Open Grafana dashboard ↗"** (`/d/fleet-health?var-engine_id=<id>`) · footer: Jihane Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027 · "Schematic engine, not to scale. Data: NASA C-MAPSS (simulated)." |
 
 ### D4. Quality bar
 - Performance: renderer `pixelRatio = min(devicePixelRatio, 1.5)`, under 200 draw calls, no heavy post-processing. Aim for 60 fps on the dev laptop and at least 30 fps on integrated graphics. The JS bundle must be under 900 KB gzipped.
@@ -979,3 +979,101 @@ Rules:
 ### 14.3 Where it goes in the order
 
 Do the 14.1 rename and logo with step 2 of §13.4 (the frontend pass), and do 14.2 right after the realistic plane (the loader needs the real asset list). Report in the same "Second-review run summary (§12 + §13 + §14)".
+
+---
+
+## 15. Third user review (2026-12-13, 14:15) — data consistency first
+
+The §12–§14 run is accepted except for the items below. **15.1 and 15.2 are critical correctness bugs: fix them before any visual work.** Same autonomy rules as §10–§14.
+
+### 15.1 CRITICAL — the same engine gets different statuses in different places
+
+**User report.** An engine shows RUL ≈ 55 cycles as "healthy" in the frontend while Grafana alerts show "critical". Checked live (2026-12-13 14:15): there are **three different status rules** in the code.
+
+| Where | Rule today |
+|---|---|
+| FastAPI `/predict` → `status` tag written by the consumer → frontend status chip, `/api/fleet`, `/api/maintenance-plan` | `effective_rul = rul_low` (the conservative lower bound, F2) compared with 20/50 |
+| Grafana alert `argusx-rul-critical` (`rul-critical.yml`) | `predicted_rul < 20` |
+| Grafana "Critiques" stat (`q_crit`), bar-gauge colours, frontend colours (`main.ts` `rulColor`, RUL curve chip) | `predicted_rul` compared with 20/50 |
+
+Concrete example in the live data: engine 92 has `predicted_rul = 21.97`, `rul_low = 19.75`. It is tagged **CRITICAL**, but it is *not* counted in "Critiques" (13), it is *not* alerted, and the frontend paints it in the warning colour. The status-tag count says 14 critical, the stat says 13.
+
+In addition, the frontend alert banner shows the latest webhook alerts (e.g. "moteur 31 critique") right next to the status of a *different* selected engine. That reads as a contradiction.
+
+**Fix — one rule, one place:**
+1. Choose one rule and document it in the README. **Recommended:** status = `predicted_rul` vs 20/50. Show `rul_low`–`rul_high` only as the uncertainty band, plus a separate "à surveiller (incertitude)" flag when `rul_low` crosses a threshold but `predicted_rul` does not. That gives the simplest rule to explain at the defense.
+2. Put the rule in **one function** (`ml/common/health.py` or `api/health.py`: `classify(predicted_rul, rul_low) -> status, flag`) used by FastAPI, the consumer, `/api/fleet` and `/api/maintenance-plan`. Grafana's alert, stat and bar gauge and the frontend colours must use the **same field and thresholds**, generated from one config (`config/thresholds.json`, read by `build_dashboards.py`, the API and the frontend build).
+3. Re-tag the existing points by replaying (`reset_demo.ps1` + `replay_all.ps1`), so stored `status` tags follow the new rule.
+4. In the frontend, every alert line must name its engine ("Moteur 31 — RUL 8.5 — critique"). Clicking it selects that engine. The status chip always describes the *selected* engine only.
+5. **Consistency test (required):** an integration test that, for every test engine, asserts that the status from `/api/fleet`, the status tag in InfluxDB, Grafana's critical count (run the `q_crit` query) and the set of firing alert instances (Grafana API `/api/alertmanager/grafana/api/v2/alerts`, after one evaluation) all agree. Also add a unit test for the boundaries: 19.99 / 20 / 49.99 / 50, with and without `rul_low`.
+6. Log what the user saw (which engine was at ≈ 55 and why it disagreed) in `AGENT_LOG.md`.
+
+### 15.2 CRITICAL — "RMSE direct" shows 50.17, which is wrong to show
+
+The G2 replay made the panel show `LIVE_RMSE_ALL_CYCLES = 50.166`. That number compares capped predictions (≤ 130) with **uncapped** truth on early cycles, where the true RUL is 200–300. It measures the cap, not the model, and on a dashboard it looks like a broken model.
+
+**Fix:**
+1. Live monitoring RMSE uses **capped truth**: `min(true_rul, cap)` (the same cap as the model, 130), stored as `true_rul_capped` / `sq_error_capped`. Show it as "RMSE direct (tous cycles, vérité plafonnée à 130)".
+2. Add a second stat, **"RMSE dernier cycle"**: per engine, take the error at the last replayed cycle only (the official protocol, uncapped truth). Once all 100 engines are fully replayed, it must match the official **10.79** within ±0.05. If it does not, find out why and say so.
+3. Keep the uncapped all-cycle number only in Diagnostics, with a one-line explanation, or drop it.
+4. Add a test: after a full replay, the last-cycle live RMSE equals the official XGBoost RMSE (±0.05).
+
+### 15.3 Drift is always "0 / 14"
+
+**Cause, verified.** The drift monitor runs every ~2 min on the same window. Since the clean replay ended, no new data arrives, so it always reports 0/14. That is correct behaviour, but it looks dead and the demo shows nothing.
+
+**Fix:**
+1. Make the panel informative even when stable:
+   - a small per-sensor bar chart of the **drift score** (normed Wasserstein) for the 14 sensors against the 0.8 threshold line;
+   - the "last check" time;
+   - the window size;
+   - a time series of `n_drifted` over time.
+2. Add a one-command **drift demo**: `scripts/drift_demo.ps1 -Mode offset|gradual|noise|stuck`. It replays a few engines with the chosen drift (from §11.2's scenarios) into the live pipeline, waits for the next check, and prints the result. The panel must visibly go from "0 / 14 — Stable" to "≥ 5 / 14 — Dérive détectée", and the retraining gate decision must be shown. Then `scripts/drift_demo.ps1 -Reset` brings it back to stable.
+3. The mapping "1–4 → Stable (< 30 %)" is confusing. Show the real count ("3 / 14") with the colour, and the word "Stable" or "Dérive détectée" from the decision field, not from a range.
+4. Screenshots before / during / after the drift demo: `documentation/evidence/grafana_drift_{stable,drift,reset}.png`.
+
+### 15.4 Grafana "Alertes actives" → a "File de maintenance"
+
+The current `alertlist` panel is not readable (it shows "13 instances, 87 hidden by filters", green dots instead of engine ids, and timestamps).
+1. Replace it with a **table** titled **"File de maintenance"** with one row per engine in critical or warning state, sorted by RUL ascending:
+   - Priorité: 1, 2, 3…;
+   - Moteur;
+   - RUL prédite (cycles), with a coloured cell;
+   - Intervalle;
+   - Cycle actuel;
+   - État;
+   - Action recommandée (the F7 wording);
+   - Alerte depuis (relative time).
+
+   Each row links to the engine's trajectory. Keep the Grafana alert rule (it drives the webhook), but the dashboard shows this table, not the raw alertlist.
+2. If the table can't fit next to the stats, give it the full width on its own row directly under them. No inner scroll for up to 15 rows at 1080p.
+
+### 15.5 Grafana banner "ARGUS-X — Santé de la flotte" — line breaks
+
+The banner is one long run-on line with "·" separators. Rewrite the markdown with real line breaks or a short list: one line per threshold (Critique < 20 · À surveiller 20–50 · Sain ≥ 50), one line for the cap (130 = moteur sain), and one line for "Où voir les alertes ?". It must be readable without horizontal scrolling at 1366 px wide.
+
+### 15.6 Frontend airliner — still does not look like a real aircraft
+
+The procedural "A320-accurate" plane still reads as a toy: no believable cockpit windows, nose or wing shape. **The user now prefers an Airbus model (A320 family).**
+1. Use a **real 3D model**: a free CC0 or CC-BY glTF/GLB/OBJ of an A320 / A320neo / A321 (sources: Sketchfab downloadable CC-BY/CC0, Poly Pizza, Free3D with a free-commercial licence, NASA/Smithsonian 3D). Read the licence on the page and record it in `frontend/CREDITS.md`, with on-page attribution if CC-BY.
+2. No airline livery or Airbus logos. Repaint it in the ARGUS-X livery from the user palette. Naming it "type A320" in the copy is fine; no Airbus logo or branding.
+3. Optimise it (`gltf-transform`, meshopt/Draco, ≤ 6 MB) and self-host it. The loader (§14.2) must count it in the real progress.
+4. Keep continuity with the engine zoom (§12.3 step 4): the model's nacelle lines up with the procedural cutaway engine.
+5. Only if no usable licence exists after a real search (log the URLs checked), build a much more detailed procedural A320 (≥ 20 k triangles), with checks against reference views (front / side / top silhouettes) that must match within ~5 %. Screenshots side by side with the reference silhouette.
+
+### 15.7 Team name spelling
+
+The correct spelling is **Jihane Benzerkane** (not "Jihan"). Fix it everywhere: `frontend/index.html` footer, `DEFENSE_NOTES.md`, the README, Grafana, the API, any docs and the regenerated `dist`. Add the team names to `config/brand.json`, so they come from one place. Add a test that no "Jihan " (without the e) remains. (The plan was already corrected.)
+
+### 15.8 Order and report
+
+15.1 → 15.2 → 15.7 → 15.5 → 15.4 → 15.3 → 15.6 → final check, with a commit per step.
+
+Final check:
+- full pytest;
+- `build_dashboards.py --check`;
+- `compose ps`;
+- the new consistency test;
+- Playwright screenshots of the frontend at engine 92 and engine 3 (status chip, colour and alert line must agree with Grafana).
+
+Append `## Third-review run summary (§15)` to `AGENT_LOG.md`.
