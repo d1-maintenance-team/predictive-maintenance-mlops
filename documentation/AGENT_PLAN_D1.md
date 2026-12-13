@@ -788,3 +788,106 @@ The user wants a **realistic** airliner, for example an A320 or a Boeing 787, no
 ### 12.5 Order and report
 
 12.1 → 12.2 → 12.3 → 12.4 → final check. Append `## User-review run summary (§12)` to `AGENT_LOG.md` (same 6-item format), with the before/after Grafana screenshot, the palette contrast table, the model source and licence (or "procedural fallback" and why), and the URLs to review.
+
+---
+
+## 13. Second user review — Grafana defects and frontend AI slop (2026-12-13, 12:30)
+
+State at review time: **no commit after `1a65e20`**. §12 has not been started yet. Do §13 **together with §12** in the order given in 13.4. The user's decisions here override earlier sections. Same autonomy rules as §10–§12.
+
+### 13.1 Grafana — confirmed defects (all critical unless noted)
+
+Checked live against InfluxDB on 2026-12-13:
+
+**G1 — "Moteurs surveillés" shows stacked `_value 1 2 … 99` text with All engines.** This is §12.1: add `group()` before `distinct()`.
+
+**G2 — "RMSE en direct (test)" always shows "En attente de données — lancez le replay".**
+- **Cause, verified:** `engine-metrics` contains **0** `sq_error` and **0** `true_rul` points. Every one of the 8,321 `predicted_rul` points was written *before* F1 existed, or was re-written without those fields by the R6 tombstone purge. No replay has run since F1.
+- Also check the count. The earlier B7 check counted 12,696 test points (13,096 cycles − 4 warm-up × 100), but now there are only 8,321. Find out whether the R6 export/re-write lost about 4,375 points, and say so honestly in the log.
+- **Fix:**
+  1. Run `scripts/replay_all.ps1` (or `reset_demo.ps1` then `replay_all.ps1`) so that every test point is re-written by the current consumer with `true_rul`, `abs_error` and `sq_error`.
+  2. Confirm that the stat shows a number close to the replay RMSE.
+  3. Make `scripts/demo.ps1` do this automatically, so a fresh demo never shows "en attente".
+  4. Add an integration test: after replaying one test engine, the `q_rmse` query returns exactly one numeric row.
+- The panel description must say that this RMSE covers **every cycle** of the replayed test engines (true RUL known from `RUL_FD001`), and so is **not** the official last-cycle RMSE (10.79). Show both: "RMSE en direct (tous cycles)" and a small text line "RMSE officielle (dernier cycle) : 10.79".
+
+**G3 — "Dérive (capteurs / 14)" shows two unlabelled zeros and gives no information.**
+- **Cause, verified:** the `drift` measurement has two series per field, old points without tags and new points tagged `decision_source=evidently,status=stable`. The stat prints both with raw series names.
+- **Fix:**
+  1. `|> group(columns: ["_field"]) |> sort(columns:["_time"]) |> last()`, so there is a single value.
+  2. Replace the bare number with something readable. Either a stat showing **"0 / 14 capteurs en dérive"** with a value mapping to **"Stable" / "Dérive détectée"** and a colour, or a small table: status, number of drifted sensors, drift share, last check time, and "retraining triggered: yes/no".
+  3. Add a data link "Voir le détail" to the Diagnostics dashboard (per-sensor drift scores).
+  4. Clean up or re-tag the old untagged drift points through the delete API (never `down -v`).
+
+**G4 — Critical engines need a drill-down.** The user wants to click "Moteurs critiques" (or a "Voir" link) and immediately see **all** critical engines with their **current RUL and current cycle**, without scrolling.
+- Add a data link on the "Moteurs critiques" stat to a dedicated view: either a new small dashboard `critical-engines`, or the same dashboard with `var-status=critical` and a collapsed row opened at the top.
+- That view shows one table: engine, current cycle, predicted RUL, the RUL low–high band, status, last-seen time and recommended action (from F7 `/api/maintenance-plan` logic). Sort it by RUL ascending, and colour the RUL cell red, burgundy or navy by B4 thresholds. It must fit on one screen at 1080p for up to 20 rows; paginate beyond that.
+- Each row links to that engine's trajectory (`var-engine=<id>`).
+- Also make the "RUL la plus basse" stat show **which engine** it is ("5.23 — moteur 31") and link to it.
+
+**G5 — "Dernière RUL par moteur" shows a single "130" with All engines; the user cannot tell what it means.**
+- **Cause:** the bar gauge uses `reduceOptions.values = false` + `lastNotNull` on a single merged table. With All engines it collapses the whole column to one value: the last row after the ascending sort, which is the highest RUL (130 = the cap). It is **not** an average; it is a bug.
+- **Fix:** `reduceOptions.values = true`, the display name taken from `engine_id` ("Moteur ${__field.labels.engine_id}" or a field override), and a limit of the **20 most urgent engines** (`limit(n: 20)` after the ascending sort). Add a title hint such as "20 moteurs les plus urgents". Add `max=130` axis text explaining "130 = plafond RUL (moteur sain)".
+- Wherever 130 appears, explain the cap in the panel description: "La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."
+
+**G6 — Where are the alerts? (improvement, but required)** Alerts are hard to find today: they only appear in the frontend and in Grafana's Alerting menu.
+- Add an **"Alertes actives"** panel (type `alertlist`, current firing + pending, grouped by engine) at the top of Fleet Health, next to the critical stat.
+- Add alert **annotations** on the trajectory panel (the time an alert fired).
+- In the README and in the dashboard description, add a short "Où voir les alertes ?" section:
+  1. the panel "Alertes actives";
+  2. Grafana › Alerting › Alert rules (URL `http://localhost:3000/alerting/list`);
+  3. the webhook to FastAPI `/alerts`, which feeds the frontend banner.
+- Optional: a free local notification channel (for example a Grafana contact point to a local webhook that the frontend shows as a toast). No paid or external services, and no email or Slack accounts.
+
+**Accept for 13.1:**
+- New screenshots `documentation/evidence/grafana_fleet_all_v2.png` (All engines) and `grafana_critical_drilldown.png`.
+- Every stat shows exactly one readable value with a label.
+- RMSE en direct shows a number.
+- Dérive shows a status word.
+- The bar gauge shows up to 20 named engines.
+- The alert list panel is visible.
+- `build_dashboards.py --check` passes, the full pytest passes, and the new regression tests are in place.
+
+### 13.2 Frontend — AI slop still present (critical)
+
+The user still sees AI slop. Problems found in the current `documentation/evidence/frontend_scene_*.png`:
+- **The same template on every scene.** A rounded, bordered dark card on the left with a big title and a grey paragraph repeats on every scene (the hero, "21 capteurs, 14 utiles", …). This is the main slop signal.
+- **The hero is generic.** A product name in a box, a subtitle, a tagline and "Défiler pour explorer ↓ ↓" (the arrow is duplicated: a text arrow plus an icon). An orange "Grafana ↗" pill and "API en direct" in the nav also read like template chrome.
+- **The plane still looks like a toy.** A flat-shaded box fuselage, slab wings and a tail that is cut off. This is fixed by §12.3 (a realistic A320-class model).
+- **The camera framing hides the subject.** In scene 4 the wing covers the engine, and the stage labels ("Soufflante", "Compresseur HP", "Turbines", "Chambre de combustion") are drawn on top of the wing at ~30 % opacity, so they are unreadable and overlapping.
+- **Big empty areas** of flat dark background with no composition.
+
+**Fix — follow the skills, do not just restyle.** Read again, then apply, `unslop-editorial-hero`, `impeccable` (run its audit and fix every finding), `taste-skill`, `design-motion-principles` and `scroll-built-3d-story` from `C:\Users\yassi\skills\frontend-skills\skills\`. Concretely:
+1. **No repeated card.** Each scene gets its own layout, decided by what it shows:
+   - big editorial type set directly on the background (no box) for the hero;
+   - annotation leader lines pinned to 3D parts for the engine stages;
+   - one huge live number for RUL;
+   - a horizontal data strip for the pipeline;
+   - a clean comparison chart for the models.
+   Text sits on the page colour from §12.2 with no border/blur card, unless the skill explicitly allows it.
+2. **The hero** is one strong line (e.g. "Combien de cycles reste-t-il ?") with the plane as the image. Remove the eyebrow, the duplicated arrow and the "API en direct" pill. Keep the nav minimal: logo text, FR/EN, and a plain "Tableau de bord" link.
+3. **Labels:** readable (≥ 14 px, full opacity, palette navy on ivory), never drawn over geometry that hides the part, connected by a thin leader line, at most 3 at a time, and only for the stage in focus.
+4. **Camera:** every scene frames its subject with nothing in front of it. Write a camera-path checklist per scene (subject, framing, what must be visible) and verify each one with a screenshot.
+5. **Motion with a reason:** scroll-scrubbed and eased, no generic fade-up on every block.
+6. Use the user's palette from §12.2 (light, warm). This also removes the "dark + one accent" look.
+
+**Accept for 13.2:**
+- New `documentation/evidence/frontend_v3_scene_{0..8}.png`.
+- `impeccable` audit output saved to `documentation/evidence/impeccable_audit.md`, with every item fixed or justified.
+- No two scenes share the same layout.
+- The engine and the HPC are never hidden.
+- Zero console errors.
+- Mark it **NEEDS USER REVIEW**.
+
+### 13.3 Small items
+
+- `"RUL la plus basse"` and every stat: show the unit ("cycles").
+- Shorten truncated titles ("Dérive (capteurs /…", "RMSE en di…"): use short labels with the full text in the description, or widen the panels.
+
+### 13.4 Order and report
+
+1. G2 (replay + data-loss check) → G1 → G3 → G5 → G4 → G6, with a commit after each.
+2. §12.2 palette → §12.3 realistic plane → §13.2 de-slop (do these three together, as one frontend pass).
+3. F9 (§12.4) → final check.
+
+Append `## Second-review run summary (§12 + §13)` to `AGENT_LOG.md` (same 6-item format), with before/after screenshots for every G item and for the frontend.
