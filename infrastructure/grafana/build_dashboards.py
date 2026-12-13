@@ -175,7 +175,7 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     q_mon = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> keep(columns: ["engine_id"]) |> group() |> distinct(column: "engine_id") |> count()'
     q_crit = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> filter(fn: (r) => r._value < {crit}.0) |> count()'
     q_low = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> min()'
-    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "decision_label") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last()'
+    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "decision_label") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last() |> keep(columns: ["_value"])'
     q_dr_scores = (
         f'from(bucket: "{BUCKET}") |> range(start: 0) '
         f'|> filter(fn: (r) => r._measurement == "drift" and r._field =~ /^score_s[0-9]+$/) '

@@ -98,10 +98,10 @@ export function buildAirplane(
       "/models/a320.glb",
       (gltf) => {
         const model = gltf.scene;
-        // Orient GLB so Nose=-X, Tail=+X, Up=+Y, Wings=±Z
-        model.rotation.set(Math.PI / 2, 0, 0);
+        // Orient GLB right-side up with Nose=-X (left), Tail=+X (right), Up=+Y, Wings=±Z
+        model.rotation.set(-Math.PI / 2, 0, 0);
         const wrapper = new THREE.Group();
-        wrapper.rotation.set(0, -Math.PI / 2, 0);
+        wrapper.rotation.set(0, Math.PI / 2, 0);
         wrapper.add(model);
         wrapper.updateMatrixWorld(true);
 
@@ -116,8 +116,8 @@ export function buildAirplane(
         wrapper.position.sub(center);
         pivot.add(wrapper);
         pivot.scale.setScalar(scale);
-        // Align left underwing nacelle directly onto leftAnchor (-0.35, -0.82, 2.35)
-        pivot.position.set(1.2, 0.35, 0.0);
+        // Align left underwing nacelle center onto leftAnchor (-0.35, -0.82, 2.35)
+        pivot.position.set(0.55, -0.15, 0.0);
 
         // Apply ARGUS-X warm-ivory metallic clearcoat & cutaway clip plane
         model.traverse((obj) => {

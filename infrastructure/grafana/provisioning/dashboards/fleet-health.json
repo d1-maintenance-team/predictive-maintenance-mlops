@@ -329,7 +329,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"drift\" and r._field == \"decision_label\") |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"drift\" and r._field == \"decision_label\") |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last() |> keep(columns: [\"_value\"])",
           "refId": "A"
         }
       ],
