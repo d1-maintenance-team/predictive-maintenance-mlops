@@ -787,3 +787,13 @@ html, body { background: linear-gradient(180deg, #1F7FA8 0%, #A8D3D2 62%, #FDD7A
 .editorial-hero, .pull-quote, .cutaway-caption, .spec-sheet, .stage-label { background: rgba(245, 239, 235, 0.8); }
 .scroll-cue { border-bottom-color: #F27545; }
 .eyebrow { color: #C4552A; }
+
+/* sunset above the clouds, behind the transparent 3D canvas */
+#sky-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: #E9B48F url("/sky/clouds_bg.jpg") center 42% / cover no-repeat;
+  transform-origin: 46% 40%;
+  will-change: transform;
+}

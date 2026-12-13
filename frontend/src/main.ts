@@ -297,7 +297,7 @@ function init3D(): void {
   const canvas = document.getElementById("scene-canvas") as HTMLCanvasElement;
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   } catch {
     document.getElementById("webgl-fallback")?.classList.remove("hidden");
     loader.markSceneReady();
@@ -328,21 +328,19 @@ function init3D(): void {
     scene.environment = pmrem.fromEquirectangular(hdr).texture;
     hdr.dispose();
   });
-  const skyTex = new THREE.TextureLoader(manager).load("/sky/sky_8k.jpg");
-  skyTex.mapping = THREE.EquirectangularReflectionMapping;
-  skyTex.colorSpace = THREE.SRGBColorSpace;
-  skyTex.anisotropy = 8;
-  scene.background = skyTex;
-  scene.environmentIntensity = 1.0;
+  // Backdrop: sunset above a sea of clouds (fixed image layer behind the transparent canvas);
+  // the HDR sky above still provides the reflections and lighting on paint and metal.
+  scene.background = null;
+  const backdrop = document.getElementById("sky-backdrop");
+  scene.environmentIntensity = 0.55;
 
   // Low golden-hour sun, taken from the panorama (u 0.566, v 0.446 -> elevation ~10 deg).
   // The sky is turned so the sun sits just behind the aircraft in the hero shot.
   const SKY_YAW = 1.15;
-  scene.backgroundRotation.set(0, SKY_YAW, 0);
   scene.environmentRotation.set(0, SKY_YAW, 0);
   const sunDir = new THREE.Vector3(Math.cos(0.415) * 0.985, 0.174, Math.sin(0.415) * 0.985)
     .applyEuler(new THREE.Euler(0, SKY_YAW, 0));
-  const sun = new THREE.DirectionalLight(0xffc98f, 2.4);
+  const sun = new THREE.DirectionalLight(0xffb377, 2.6);
   sun.position.copy(sunDir).multiplyScalar(30);
   scene.add(sun);
 
@@ -403,8 +401,8 @@ function init3D(): void {
     // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
     camCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-16.0, -1.9, 19.5), // 0 hero, front three-quarter, slightly below
-        new THREE.Vector3(-8.5, -1.0, 11.0), // 1 closing in
+        new THREE.Vector3(-16.0, 4.2, 19.5), // 0 hero, above the aircraft looking down on the clouds, front three-quarter, slightly below
+        new THREE.Vector3(-8.5, 1.6, 11.0), // 1 closing in
         r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
         r(-0.25, 0.45, 3.4), //                  3 HPC close-up
         r(0.4, 0.6, 3.9), //                    4 sensors
@@ -418,7 +416,7 @@ function init3D(): void {
     );
     lookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-3.4, -0.2, 1.0),
+        new THREE.Vector3(-3.4, 0.6, 1.0),
         new THREE.Vector3(A.x * 0.6, A.y * 0.6, A.z * 0.6),
         r(0, 0, 0),
         r(-0.06, 0, 0),
@@ -500,6 +498,8 @@ function init3D(): void {
 
     const cutAmt = seg(p, 0.15, 0.24);
     airplane.setCutaway(cutAmt);
+    // the backdrop pushes in with the camera dolly
+    if (backdrop) backdrop.style.transform = `scale(${(1.04 + 0.32 * seg(p, 0, 0.4) + (reduced ? 0 : Math.sin(t * 0.08) * 0.01)).toFixed(4)})`;
     engine.visible = engineReady && cutAmt > 0.02; // cutaway turbofan only once the nacelle opens
     const spin = reduced ? 1.2 : 9.0; // rad/s, fan visibly turning
     airplane.setFanAngle(t * spin);
@@ -519,8 +519,8 @@ function init3D(): void {
       camera.position.copy(camPos);
       camera.lookAt(lookAtPos);
     } else {
-      camera.position.set(-16.0, -1.9, 19.5);
-      camera.lookAt(-3.4, -0.2, 1.0);
+      camera.position.set(-16.0, 4.2, 19.5);
+      camera.lookAt(-3.4, 0.6, 1.0);
     }
     renderer.render(scene, camera);
 
