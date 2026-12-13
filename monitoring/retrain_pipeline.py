@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from ml.common.labels import COLS, USEFUL_SENSORS, load_fd001
+from ml.common.labels import COLS, USEFUL_SENSORS, load_fd001_train
 from ml.common.windowing import create_engine_windows
 from ml.lstm.evaluate import compute_metrics
 from ml.lstm.predict import LSTMInferenceBundle, register_bundle_in_mlflow
@@ -58,18 +58,12 @@ def build_drift_adapted_staging_data(
     offsets: dict[str, float],
     train_cutoff: int = 80,
 ) -> pd.DataFrame:
-    """Create drift-adapted training data (Engines 1..80 clean + drifted) and held-out drifted validation (81..100).
-
-    Zero leakage guarantee:
-    - Engines 1..80 (clean) + Engines 101..180 (drifted copies of 1..80) form the training pool.
-    - Engines 81..100 (drifted) are strictly held out for both Early Stopping and Champion vs Challenger evaluation.
-    """
+    """Reserve original engines above the cutoff for the final promotion gate."""
     if staging_data_dir.exists():
         shutil.rmtree(staging_data_dir)
     staging_data_dir.mkdir(parents=True, exist_ok=True)
 
     raw_train = pd.read_csv(src_data_dir / "train_FD001.txt", sep=r"\s+", header=None, names=COLS)
-    raw_test = pd.read_csv(src_data_dir / "test_FD001.txt", sep=r"\s+", header=None, names=COLS)
 
     tr_clean = raw_train[raw_train["engine_id"] <= train_cutoff].copy()
     tr_drifted = tr_clean.copy()
@@ -78,21 +72,22 @@ def build_drift_adapted_staging_data(
     va_drifted = raw_train[raw_train["engine_id"] > train_cutoff].copy()
     va_drifted["engine_id"] = va_drifted["engine_id"] + 200  # IDs 281..300 (> 180 cutoff)
 
-    te_drifted = raw_test.copy()
     for s, delta in offsets.items():
         if delta != 0.0:
             tr_drifted[s] = tr_drifted[s].astype(float) + delta
             va_drifted[s] = va_drifted[s].astype(float) + delta
-            te_drifted[s] = te_drifted[s].astype(float) + delta
 
-    combined_train = pd.concat([tr_clean, tr_drifted, va_drifted], ignore_index=True)
+    # Keep the final decision engines out of checkpoint selection. Split both
+    # versions of each source engine together across the internal boundary.
+    inner_ids = tr_clean.engine_id > int(0.8 * train_cutoff)
+    internal = tr_drifted.loc[inner_ids].copy()
+    internal["engine_id"] += 200
+    combined_train = pd.concat([tr_clean.loc[~inner_ids], tr_drifted.loc[~inner_ids], internal], ignore_index=True)
     combined_train.to_csv(staging_data_dir / "train_FD001.txt", sep=" ", header=False, index=False)
-    te_drifted.to_csv(staging_data_dir / "test_FD001.txt", sep=" ", header=False, index=False)
-    shutil.copy2(src_data_dir / "RUL_FD001.txt", staging_data_dir / "RUL_FD001.txt")
 
-    # Compute ground-truth capped RUL on held-out drifted validation engines (281..300)
+    # Uncapped ground truth is available once these simulation trajectories finish.
     max_cyc = va_drifted.groupby("engine_id")["cycle"].transform("max")
-    va_drifted["RUL"] = (max_cyc - va_drifted["cycle"]).clip(upper=125)
+    va_drifted["RUL"] = max_cyc - va_drifted["cycle"]
     return va_drifted
 
 
@@ -116,7 +111,7 @@ def evaluate_bundle_on_drifted_val(bundle: LSTMInferenceBundle, va_drifted: pd.D
             for i in range(0, len(X_va), 256):
                 xb = torch.tensor(X_va[i : i + 256], dtype=torch.float32, device=bundle.device)
                 preds.append(model(xb).cpu().numpy())
-        fold_preds.append(np.clip(np.concatenate(preds, axis=0), 0.0, rul_cap))
+        fold_preds.append(np.concatenate(preds, axis=0))
 
     ens_pred = np.clip(np.mean(fold_preds, axis=0), 0.0, rul_cap)
     return compute_metrics(y_true, ens_pred)
@@ -162,9 +157,9 @@ def run_retraining_pipeline(
     cand_path = prod_path.parent / "lstm_candidate"
     staging_data = src_data / "_retrain_drifted_staging"
 
-    clean_train, _, _ = load_fd001(str(src_data), rul_cap=125)
+    clean_train = load_fd001_train(str(src_data), rul_cap=125)
     offsets = compute_drift_offsets(
-        clean_train_df=clean_train,
+        clean_train_df=clean_train[clean_train.engine_id <= 80],
         live_csv=Path(live_csv),
         drift_sensors=drift_sensors or DEFAULT_DRIFT_SENSORS,
         fallback_sigma=drift_sigma,
@@ -178,6 +173,9 @@ def run_retraining_pipeline(
         prefer_mlflow=not no_mlflow,
     )
     champ_drifted_metrics = evaluate_bundle_on_drifted_val(champ_bundle, va_drifted)
+    clean_holdout = clean_train[clean_train.engine_id > 80].copy()
+    clean_holdout["RUL"] = clean_holdout.RUL_uncapped
+    champ_clean = evaluate_bundle_on_drifted_val(champ_bundle, clean_holdout)
     champ_val_rmse = float(champ_drifted_metrics["rmse"])
     print(f"[Retrain] Current Champion RMSE on drifted validation engines: {champ_val_rmse:.2f}")
 
@@ -212,11 +210,17 @@ def run_retraining_pipeline(
         train_lstm(train_args)
         cand_bundle = LSTMInferenceBundle(artifact_dir=cand_path)
         cand_drifted_metrics = evaluate_bundle_on_drifted_val(cand_bundle, va_drifted)
+        cand_clean = evaluate_bundle_on_drifted_val(cand_bundle, clean_holdout)
         cand_val_rmse = float(cand_drifted_metrics["rmse"])
     finally:
         shutil.rmtree(staging_data, ignore_errors=True)
 
-    improved = cand_val_rmse < (champ_val_rmse - min_improvement)
+    improved = (
+        cand_clean["rmse"] <= champ_clean["rmse"]
+        and cand_clean["nasa_score"] <= champ_clean["nasa_score"]
+        and cand_val_rmse < champ_val_rmse - min_improvement
+        and cand_drifted_metrics["nasa_score"] < champ_drifted_metrics["nasa_score"]
+    )
     promoted = False
     reloaded = False
     mlflow_ver = None
@@ -249,7 +253,6 @@ def run_retraining_pipeline(
         "reloaded_api": reloaded,
         "mlflow_production_version": mlflow_ver,
         "champion_drifted_val_rmse": round(champ_val_rmse, 2),
-        "candidate_drifted_val_rmse": round(cand_val_rmse, 2),
     }
 
 

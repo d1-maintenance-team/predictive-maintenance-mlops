@@ -17,10 +17,14 @@ class RUL_LSTM(nn.Module):
         dropout: float = 0.3,
         bidirectional: bool = True,
         use_conv: bool = True,
+        pooling: str = 'legacy',
+        age: bool = False,
     ):
         super().__init__()
         self.bidirectional = bidirectional
         self.use_conv = use_conv
+        self.pooling = pooling
+        self.age = age
 
         if use_conv:
             self.conv = nn.Sequential(
@@ -52,19 +56,26 @@ class RUL_LSTM(nn.Module):
             nn.Linear(out_dim // 2, 1),
         )
         self.head = nn.Sequential(
-            nn.Linear(out_dim * 2, 64),
+            nn.Linear(out_dim * (2 if pooling == 'legacy' else 1) + int(age), 64),
             nn.ReLU(),
             nn.Dropout(dropout),
             nn.Linear(64, 1),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, age=None) -> torch.Tensor:
         if self.conv is not None:
             x = self.conv(x.transpose(1, 2)).transpose(1, 2)
-        out, _ = self.lstm(x)                            # (batch, W, out_dim)
+        out, (hidden, _) = self.lstm(x)                            # (batch, W, out_dim)
         out = self.norm(out)
         weights = torch.softmax(self.attn(out), dim=1)   # (batch, W, 1)
         context = torch.sum(weights * out, dim=1)        # (batch, out_dim)
         last_hidden = out[:, -1, :]                      # (batch, out_dim)
         combined = torch.cat([context, last_hidden], dim=-1)
+        if self.pooling == "terminal":
+            final = torch.cat([hidden[-2], hidden[-1]], dim=1) if self.bidirectional else hidden[-1]
+            combined = self.norm(final)
+        elif self.pooling == "attention":
+            combined = context
+        if self.age:
+            combined = torch.cat([combined, age[:, None]], dim=1)
         return self.head(combined).squeeze(-1)

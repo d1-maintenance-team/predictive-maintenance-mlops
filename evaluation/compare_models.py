@@ -1,4 +1,4 @@
-
+﻿
 """Compare selected FD001 models on one final observation per official test engine."""
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def compare(
     xgb_test_df = load_xgb_cmapss(ROOT / "data" / "test_FD001.txt")
     actual = rul_df["RUL"].to_numpy(dtype=np.float64)  # official test truth is used only for final comparison
     engine_ids = np.sort(test_df.engine_id.unique()).astype(int)
-    if len(actual) != len(engine_ids):
+    if len(actual) != len(engine_ids) or not np.array_equal(engine_ids, np.arange(1,101)):
         raise ValueError("Official RUL label count does not match test engines")
     predictions: dict[str, np.ndarray] = {}
     model_caps: dict[str, float] = {}
@@ -92,15 +92,22 @@ def compare(
     lstm_path = Path(lstm_artifacts)
     lstm_blocker = None
     try:
-        if not (lstm_path / "config.json").exists():
+        if (lstm_path / "result5.json").exists():
+            from ml.lstm.candidate import StudyBundle
+            bundle = StudyBundle(lstm_path)
+            predictions["lstm_study"] = bundle.raw(test_df)
+            model_caps["lstm_study"] = bundle.config["cap"]
+        elif not (lstm_path / "config.json").exists():
             raise FileNotFoundError(f"Missing required LSTM bundle file: {lstm_path / 'config.json'}")
-        predictions["lstm_v6"], model_caps["lstm_v6"] = _lstm_predictions(lstm_path, test_df)
+        else:
+            predictions["lstm_v6"], model_caps["lstm_v6"] = _lstm_predictions(lstm_path, test_df)
     except Exception as exc:
         lstm_blocker = f"{type(exc).__name__}: {exc}"
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     pred_frame = pd.DataFrame({"engine_id": engine_ids, "actual_rul_uncapped": actual})
+    pred_frame["cycle"] = test_df.groupby("engine_id").cycle.max().to_numpy()
     results = {}
     for name, raw in predictions.items():
         if len(raw) != len(actual):
@@ -110,6 +117,8 @@ def compare(
         model_cap = model_caps.get(name)
         if model_cap is not None:
             pred_frame[f"{name}_prediction_clip_cap{model_cap:g}"] = np.clip(raw, 0, model_cap)
+        error = np.clip(raw, 0, model_cap) - actual
+        pred_frame[f"{name}_nasa"] = np.expm1(np.where(error > 0, error / 10, -error / 13))
         results[name] = {
             "raw": metrics(actual, raw),
             "clip_at_zero": metrics(actual, np.maximum(raw, 0)),
@@ -169,7 +178,7 @@ def compare(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--xgb-model", default=str(ROOT / "models/xgboost/xgboost_fd001.json"))
+    parser.add_argument("--xgb-model", default=str(ROOT / "models/xgboost/final_ensemble"))
     parser.add_argument("--lstm-artifacts", default=str(ROOT / "artifacts/lstm"))
     parser.add_argument("--output-dir", default=str(ROOT / "evaluation/results/model_comparison"))
     args = parser.parse_args()

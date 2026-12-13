@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import json
 import random
 from pathlib import Path
@@ -13,11 +14,13 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from sklearn.model_selection import KFold
 
-from ml.common.labels import USEFUL_SENSORS, load_fd001
+from ml.common.labels import USEFUL_SENSORS, load_fd001_train
 from ml.common.preprocessing import RegimeNormalizer
-from ml.common.windowing import create_engine_windows, create_test_last_windows
+from ml.common.windowing import create_engine_windows
 from ml.lstm.dataset import SequenceRULDataset
-from ml.lstm.evaluate import compute_metrics, save_evaluation_plots
+from ml.lstm.study import scores, select, windows
+from ml.xgboost.study import build_truncation_indices
+from ml.lstm.evaluate import compute_metrics
 from ml.lstm.model import RUL_LSTM
 from ml.lstm.predict import register_bundle_in_mlflow
 
@@ -56,7 +59,6 @@ class AsymmetricMSELoss(nn.Module):
 def train_single_fold(
     tr_df,
     va_df,
-    test_df,
     args: argparse.Namespace,
     device: torch.device,
     ckpt_path: Path,
@@ -72,12 +74,15 @@ def train_single_fold(
     )
     tr_norm = normalizer.fit_transform(tr_df, sensors=USEFUL_SENSORS)
     va_norm = normalizer.transform(va_df, sensors=USEFUL_SENSORS)
-    te_norm = normalizer.transform(test_df, sensors=USEFUL_SENSORS)
     feat_cols = normalizer.get_feature_columns(USEFUL_SENSORS)
 
     X_tr, y_tr = create_engine_windows(tr_norm, window_size=args.window_size, sensors=feat_cols)
-    X_va, y_va = create_engine_windows(va_norm, window_size=args.window_size, sensors=feat_cols)
-    X_te = create_test_last_windows(te_norm, window_size=args.window_size, sensors=feat_cols)
+    validation = va_norm.sort_values(["engine_id", "cycle"]).reset_index(drop=True)
+    ends = build_truncation_indices(validation, seed=args.seed)["active_multi"]
+    lengths = validation.groupby("engine_id").cumcount().to_numpy() + 1
+    X_va = windows(validation[feat_cols].to_numpy(dtype=np.float32), lengths, ends, args.window_size)
+    y_va = validation.RUL_uncapped.to_numpy(dtype=float)[ends]
+    candidates = []
 
     loader = DataLoader(SequenceRULDataset(X_tr, y_tr), batch_size=args.batch_size, shuffle=True)
 
@@ -114,29 +119,36 @@ def train_single_fold(
         train_rmse = float(np.sqrt(total_sq_err / len(X_tr)))
         val_pred = np.clip(predict_batches(model, X_va, device), 0.0, float(args.rul_cap))
         val_rmse = float(np.sqrt(np.mean((val_pred - y_va) ** 2)))
+        best_val_rmse = min(best_val_rmse, val_rmse)
+        candidates = [c for c in candidates if c["rmse"] <= 1.01 * best_val_rmse]
+        if val_rmse <= 1.01 * best_val_rmse:
+            candidates.append(dict(epoch=epoch, state=deepcopy(model.state_dict()), **scores(val_pred, y_va)))
         scheduler.step()
 
-        if epoch == 1 or val_rmse < best_val_rmse or epoch % 5 == 0:
+        if epoch == 1 or val_rmse <= best_val_rmse or epoch % 5 == 0:
             print(
                 f"[Fold {fold_idx}] Epoch {epoch:02d}/{args.epochs} | Train RMSE: {train_rmse:5.2f} | Val RMSE: {val_rmse:5.2f}"
             )
 
-        if val_rmse < best_val_rmse:
-            best_val_rmse = val_rmse
+        if val_rmse <= best_val_rmse:
             wait = 0
-            torch.save(model.state_dict(), ckpt_path)
         else:
             wait += 1
             if wait >= args.patience:
                 print(f"[Fold {fold_idx}] Early stop at epoch {epoch} (Best Val RMSE: {best_val_rmse:.2f})")
                 break
 
-    model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
+    selected = select(candidates)
+    model.load_state_dict(selected["state"])
+    torch.save(selected["state"], ckpt_path)
     joblib.dump(normalizer, norm_path)
 
     val_pred = np.clip(predict_batches(model, X_va, device), 0.0, float(args.rul_cap))
-    test_pred = np.clip(predict_batches(model, X_te, device), 0.0, float(args.rul_cap))
-    return model, X_va[:1], y_va, val_pred, test_pred, best_val_rmse
+    report = validation.iloc[ends][["engine_id", "cycle", "RUL_uncapped"]].copy()
+    report["prediction"] = val_pred
+    report["epoch"] = selected["epoch"]
+    report.to_csv(ckpt_path.with_suffix(".csv"), index=False)
+    return model, X_va[:1], y_va, val_pred, selected["rmse"]
 
 
 def log_to_mlflow(
@@ -162,8 +174,7 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Training Conv1D-BiLSTM-Attention on device: {device} | n_folds={args.n_folds}")
 
-    train_df, test_df, rul_test = load_fd001(data_dir=args.data_dir, rul_cap=args.rul_cap)
-    y_test = rul_test["RUL"].to_numpy(dtype=np.float32)
+    train_df = load_fd001_train(data_dir=args.data_dir, rul_cap=args.rul_cap)
 
     art_dir = Path(args.artifact_dir)
     art_dir.mkdir(parents=True, exist_ok=True)
@@ -183,7 +194,7 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
             kf = KFold(n_splits=args.n_folds, shuffle=True, random_state=args.seed)
             folds = [(engine_ids[tr_idx], engine_ids[va_idx]) for tr_idx, va_idx in kf.split(engine_ids)]
 
-    all_y_val, all_val_pred, fold_test_preds = [], [], []
+    all_y_val, all_val_pred = [], []
     best_single_rmse = float("inf")
     rep_model, rep_example = None, None
 
@@ -195,12 +206,11 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
         ckpt_path = art_dir / (f"fold_{f_idx}_lstm.pt" if args.n_folds > 1 else "best_lstm.pt")
         norm_path = art_dir / (f"fold_{f_idx}_normalizer.joblib" if args.n_folds > 1 else "normalizer.joblib")
 
-        model, ex, y_va, val_pred, test_pred, val_rmse = train_single_fold(
-            tr_df, va_df, test_df, args, device, ckpt_path, norm_path, f_idx
+        model, ex, y_va, val_pred, val_rmse = train_single_fold(
+            tr_df, va_df, args, device, ckpt_path, norm_path, f_idx
         )
         all_y_val.append(y_va)
         all_val_pred.append(val_pred)
-        fold_test_preds.append(test_pred)
 
         if val_rmse < best_single_rmse:
             best_single_rmse = val_rmse
@@ -211,10 +221,11 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
 
     oof_y = np.concatenate(all_y_val)
     oof_pred = np.concatenate(all_val_pred)
-    ens_test_pred = np.clip(np.mean(fold_test_preds, axis=0), 0.0, float(args.rul_cap))
 
+    if args.n_folds > 1 and engine_ids.max() > 200:
+        oof_y = all_y_val[0]
+        oof_pred = np.mean(all_val_pred, axis=0)
     val_metrics = compute_metrics(oof_y, oof_pred)
-    test_metrics = compute_metrics(y_test, ens_test_pred)
 
     dual_spans = tuple(int(s) for s in args.dual_ema.split(",")) if args.dual_ema else None
     feat_cols = (
@@ -224,6 +235,8 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     )
     config = {
         "model_type": "conv_bilstm_attn_v2",
+        "selection_rule": "minimum active-cut NASA within 1% of best uncapped RMSE",
+        "aggregation": "mean_then_clip",
         "n_features": len(feat_cols),
         "feature_cols": feat_cols,
         "window_size": args.window_size,
@@ -245,22 +258,12 @@ def train_lstm(args: argparse.Namespace) -> dict[str, float]:
     }
     (art_dir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     (art_dir / "metrics.json").write_text(
-        json.dumps({"val": val_metrics, "test": test_metrics}, indent=2), encoding="utf-8"
+        json.dumps({"val": val_metrics}, indent=2), encoding="utf-8"
     )
-    save_evaluation_plots(y_test, ens_test_pred, out_dir=art_dir)
-
-    print("\n=== FINAL FD001 EVALUATION (OOF VAL + ENSEMBLE TEST) ===")
-    print(f"OOF Val -> RMSE: {val_metrics['rmse']:.2f} | MAE: {val_metrics['mae']:.2f}")
-    print(
-        f"Test    -> RMSE: {test_metrics['rmse']:.2f} | MAE: {test_metrics['mae']:.2f} "
-        f"| NASA Score: {test_metrics['nasa_score']:.1f} | Overestimation: {test_metrics['overestimation_pct']:.1f}%"
-    )
-    print("Published FD001 Ref: Zheng et al. (IEEE 2017) LSTM = 16.14 RMSE | Li et al. (2018) CNN = 12.61 RMSE")
-
     if not args.no_mlflow:
         log_to_mlflow(config, art_dir, args.mlflow_uri)
 
-    return {"val": val_metrics, "test": test_metrics}
+    return {"val": val_metrics}
 
 
 def parse_args() -> argparse.Namespace:

@@ -164,7 +164,10 @@ def register_bundle_in_mlflow(
 
     client = MlflowClient()
     versions = client.search_model_versions(f"name='{model_name}'")
-    latest_ver = str(max(versions, key=lambda v: int(v.version)).version) if versions else None
+    matches = [v for v in versions if v.run_id == info.run_id]
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one registered version for run {info.run_id}")
+    latest_ver = str(matches[0].version)
     if set_production_alias and latest_ver is not None:
         client.set_registered_model_alias(model_name, "production", latest_ver)
         print(f"[MLflow] Registered full {config['n_folds']}-fold bundle -> {model_name} v{latest_ver} (@production)")

@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import ks_2samp
 
-from ml.common.labels import USEFUL_SENSORS, load_fd001
+from ml.common.labels import USEFUL_SENSORS, load_fd001_train
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = ROOT / "data" / "reference_fd001.csv"
@@ -137,7 +137,7 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
     if args.build_reference_from_train:
-        train, _, _ = load_fd001(data_dir=str(ROOT / "data"), rul_cap=125)
+        train = load_fd001_train(data_dir=str(ROOT / "data"), rul_cap=125)
         reference = Path(args.reference)
         reference.parent.mkdir(parents=True, exist_ok=True)
         train[USEFUL_SENSORS].to_csv(reference, index=False)

@@ -13,6 +13,7 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from ml.common.labels import USEFUL_SENSORS
@@ -24,7 +25,7 @@ MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_lstm@production")
 PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
 MODEL_BACKEND = os.getenv("MODEL_BACKEND", "lstm").lower()
-XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/xgboost_fd001.json"))
+XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/final_ensemble"))
 WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
 CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
 
@@ -44,6 +45,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def engine_view():
+    page = Path(__file__).with_name("engine.html").read_text(encoding="utf-8-sig")
+    return page.replace("__GRAFANA_PORT__", str(int(os.getenv("GRAFANA_PORT", "3000"))))
+
+
 _lock = threading.RLock()
 _bundle: LSTMInferenceBundle | None = None
 _kafka_producer = None
@@ -61,6 +68,9 @@ def _load_bundle() -> LSTMInferenceBundle:
     with _lock:
         if MODEL_BACKEND == "xgboost":
             _bundle = XGBoostInferenceBundle(model_path=XGBOOST_MODEL_PATH)
+        elif MODEL_BACKEND == "lstm" and (ARTIFACT_DIR / "result5.json").exists():
+            from ml.lstm.candidate import StudyBundle
+            _bundle = StudyBundle(ARTIFACT_DIR)
         elif MODEL_BACKEND == "lstm":
             _bundle = LSTMInferenceBundle.from_mlflow_or_local(
                 mlflow_uri=MLFLOW_TRACKING_URI,
@@ -114,6 +124,7 @@ class PredictResponse(BaseModel):
     status_code: int
     latency_ms: float
     model_type: str
+    model_version: str
 
 
 class TelemetryEnvelope(BaseModel):
@@ -193,7 +204,10 @@ def predict(req: PredictRequest) -> PredictResponse:
         raise HTTPException(status_code=503, detail=f"Model load failed: {exc}") from exc
 
     rows = [r.model_dump() for r in req.window]
-    df = pd.DataFrame(rows)
+    cycles = [row["cycle"] for row in rows]
+    if len(set(cycles)) != len(cycles) or max(cycles) != req.cycle:
+        raise HTTPException(status_code=422, detail="Duplicate cycle or inconsistent endpoint")
+    df = pd.DataFrame(rows).sort_values("cycle")
     df["engine_id"] = req.engine_id
 
     missing = [s for s in USEFUL_SENSORS if s not in df.columns]
@@ -224,6 +238,7 @@ def predict(req: PredictRequest) -> PredictResponse:
         status_code=status_code,
         latency_ms=latency_ms,
         model_type=model_type,
+        model_version=str(bundle.config.get("model_version", model_type)),
     )
 
 

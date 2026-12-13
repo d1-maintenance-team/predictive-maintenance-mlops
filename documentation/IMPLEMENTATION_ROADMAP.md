@@ -1,3 +1,5 @@
+> Historical plan. Current work is recorded in ROADMAP_D1_SOL_TERRA.md and ROADMAP_LSTM_FD001.md.
+
 # Implementation Roadmap
 
 This roadmap prioritizes scientifically valid and reproducible evaluation before infrastructure integration. The XGBoost and LSTM workstreams must share the evaluation contract described below.

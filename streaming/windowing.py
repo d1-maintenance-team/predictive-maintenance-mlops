@@ -74,6 +74,15 @@ class EngineRollingBuffer:
                     row[k] = float(v)
         return row
 
+    def history(self, engine_id: int) -> list[dict[str, Any]]:
+        return list(self._store.get(engine_id, {}).values())
+
+    def restore(self, engine_id: int, rows: list[dict[str, Any]]) -> None:
+        retained = sorted(rows, key=lambda row: row["cycle"])[-self.max_keep:]
+        if retained:
+            self._store[engine_id] = {int(row["cycle"]): row for row in retained}
+            self._max_cycle[engine_id] = int(retained[-1]["cycle"])
+
     def add(self, msg: dict[str, Any], now_ts: float | None = None) -> BufferUpdate:
         self.stats["received"] += 1
         eid = int(msg["engine_id"])

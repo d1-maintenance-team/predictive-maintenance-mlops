@@ -1,0 +1,170 @@
+﻿<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FD001 · Inspection moteur</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f2;color:#202120;font:16px "Segoe UI",sans-serif}
+main{min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;padding:0 5vw}
+header,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header,footer{padding:24px 0;border-bottom:1px solid #c7c8c5}
+footer{border-top:1px solid #c7c8c5;border-bottom:0}
+strong{letter-spacing:.14em;font-size:14px}
+button,select,a{color:inherit;background:transparent;border:1px solid #babbb7;border-radius:4px;font:inherit;padding:10px 15px}
+button,a,select{cursor:pointer}
+button:hover,select:hover{background:white}
+a{display:inline-block;text-decoration:none;background:#202120;color:white;padding:14px 21px}
+a:hover{background:#434542}
+section{position:relative;overflow:hidden;min-height:420px}
+canvas{position:absolute;width:100%;height:100%;inset:0}
+h1{font-size:clamp(22px,3.4vw,50px);font-weight:400;letter-spacing:-.045em;margin:0}
+.caption{position:absolute;top:5%;pointer-events:none;background:#f5f5f2e6;padding-right:12px}
+small{display:block;font:13px monospace;margin-bottom:9px;color:#555953}
+.actions{gap:6px}
+#zoom{width:clamp(60px,12vw,160px);accent-color:#252625}
+@media(max-width:640px){header,footer{padding:16px 0}footer a{text-align:center;width:100%}section{min-height:360px}.actions{width:100%;justify-content:center}#zoom{flex:1}}
+</style>
+<main>
+<header><strong>NASA / C-MAPSS &nbsp; FD001</strong><label>Moteur &nbsp;<select id="engine"></select></label></header>
+<section><canvas tabindex="0" aria-label="Coupe schématique du turboréacteur. Utilisez plus et moins pour zoomer."></canvas>
+<div class="caption"><small>COUPE LONGITUDINALE</small><h1>Turboréacteur</h1></div></section>
+<footer><div class="actions"><button id="minus" aria-label="Dézoomer">−</button>
+<input type="range" id="zoom" min="0" max="100" value="0" aria-label="Zoom vers le compresseur">
+<button id="plus" aria-label="Zoomer">+</button><button id="reset">Vue entière</button></div>
+<a id="dashboard">Ouvrir le tableau de bord Grafana ↗</a></footer>
+</main>
+<script type="module">
+const find = id => document.getElementById(id)
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const engine = find('engine')
+for(let id=1;id<=100;id++) engine.add(new Option(String(id).padStart(3,'0'),id))
+const url = new URL(location.href)
+engine.value = url.searchParams.get('engine') || '1'
+if(!engine.value) engine.value = '1'
+function link(){
+  const target = new URL('/d/d1-fd001-overview/fd001', location.origin)
+  target.port = '__GRAFANA_PORT__'
+  target.search = new URLSearchParams({'var-engine_id':engine.value,theme:'light',from:'now-30m',to:'now',refresh:'5s'})
+  find('dashboard').href = target
+  url.searchParams.set('engine',engine.value)
+  history.replaceState(null,'',url)
+}
+engine.onchange = link
+link()
+
+// Coordinates are in millimetres on a schematic axial section. Air enters from the left.
+function shape(points,fill,stroke='#393b39',width=1){
+  ctx.beginPath()
+  for(const [x,y] of points) ctx.lineTo(x,y)
+  ctx.closePath()
+  ctx.fillStyle=fill
+  ctx.fill()
+  ctx.strokeStyle=stroke
+  ctx.lineWidth=width
+  ctx.stroke()
+}
+function metal(y,h){
+  const g=ctx.createLinearGradient(0,y,0,y+h)
+  for(const [at,color] of [[0,'#939794'],[.3,'#e2e4e0'],[.7,'#b6bab7'],[1,'#747875']]) g.addColorStop(at,color)
+  return g
+}
+function stage(x,base,tip,pitch){
+  const w=pitch*.35
+  shape([[x-3,13],[x+4,13],[x+w,base-4],[x+w+3,base],[x-4,base],[x,base-7]],metal(13,base))
+  shape([[x,base],[x+w,base],[x+w+5,tip-2],[x+w+1,tip-2]],metal(base,tip-base))
+  shape([[x+w+7,tip],[x+pitch+1,tip],[x+pitch-3,base+3],[x+pitch-6,base+3]],'#767a77')
+}
+function half(){
+  shape([[80,188],[100,205],[192,213],[320,211],[515,174],[639,142],[660,134],[632,131],[449,155],[205,181],[110,178]],metal(130,85))
+  shape([[113,29],[130,28],[175,175],[145,175]],metal(30,140))
+  shape([[117,40],[145,65],[172,119],[160,113]],'#c4c6c3')
+  shape([[180,49],[195,46],[253,171],[233,173]],metal(45,120))
+  shape([[55,0],[73,18],[117,43],[163,51],[177,44],[192,34],[203,14],[196,0]],metal(0,53))
+  shape([[186,58],[253,77],[360,92],[504,86],[656,91],[735,102],[912,86],[970,77],[917,73],[754,91],[662,81],[507,76],[358,82],[252,68]],metal(60,45))
+  shape([[186,10],[252,21],[343,22],[471,28],[501,37],[499,44],[344,32],[243,32],[183,16]],'#c8cbc7')
+  for(let i=0;i<5;i++) stage(218+26*i,35+i*.65,60+i*4,25)
+  for(let i=0;i<10;i++) stage(355+15*i,39+i*2.2,79-i*.55,15)
+  shape([[505,42],[542,52],[624,47],[651,55],[649,60],[557,60],[519,53]],'#929693')
+  shape([[508,74],[554,67],[633,70],[656,75],[646,80],[550,74]],'#bdbfbc')
+  for(let i=0;i<2;i++) stage(657+31*i,50-i*3,79+i*2,30)
+  for(let i=0;i<5;i++) stage(730+32*i,43-i*4,88-i*3,31)
+  shape([[887,18],[910,25],[985,9],[1020,0],[891,0]],metal(0,25))
+  shape([[131,0],[131,6],[894,6],[896,0]],'#646865')
+  shape([[192,8],[216,12],[889,12],[902,8]],'#b7bbb7')
+  for(const x of [193,328,515,646,721,890]){
+    shape([[x,6],[x+11,6],[x+11,18],[x,18]],'#e6e7e5')
+    ctx.beginPath()
+    ctx.arc(x+5.5,12,3.4,0,Math.PI*2)
+    ctx.stroke()
+  }
+}
+let progress=0,goal=0,frame=0
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+function draw(){
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2)
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr)
+    canvas.height=Math.round(h*dpr)
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0)
+  ctx.clearRect(0,0,w,h)
+  const t=progress*progress*(3-2*progress)
+  const scale=Math.min(w/1080,h/590)*(1-t)+Math.min(w/260,h/260)*t
+  ctx.save()
+  ctx.translate(w/2,h*.56)
+  ctx.scale(scale,scale)
+  ctx.translate(-535+105*t,57*t)
+  half()
+  ctx.scale(1,-1)
+  half()
+  ctx.restore()
+  if(t>.65){
+    ctx.globalAlpha=(t-.65)/.35
+    ctx.beginPath()
+    ctx.moveTo(w*.5,h*.56)
+    ctx.lineTo(w*.56,h*.25)
+    ctx.lineTo(w*.78,h*.25)
+    ctx.strokeStyle='#141514'
+    ctx.lineWidth=1.4
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(w*.5,h*.56,4,0,Math.PI*2)
+    ctx.fillStyle='#141514'
+    ctx.fill()
+    ctx.globalAlpha=1
+  }
+  document.querySelector('h1').textContent=t>.65?'Compresseur haute pression':'Turboréacteur'
+}
+function animate(){
+  progress += (goal-progress)*.18
+  if(reduced.matches || Math.abs(goal-progress)<.001) progress=goal
+  draw()
+  frame=progress===goal?0:requestAnimationFrame(animate)
+}
+function move(value){
+  goal=Math.max(0,Math.min(1,value))
+  find('zoom').value=goal*100
+  if(!frame)frame=requestAnimationFrame(animate)
+}
+canvas.addEventListener('wheel',event=>{
+  if(event.ctrlKey || event.metaKey)return
+  const next=goal-event.deltaY*(event.deltaMode===1?.045:.0015)
+  if((goal===0&&next<0)||(goal===1&&next>1))return
+  event.preventDefault()
+  move(next)
+},{passive:false})
+find('zoom').oninput=e=>move(e.target.value/100)
+find('plus').onclick=()=>move(goal+.25)
+find('minus').onclick=()=>move(goal-.25)
+find('reset').onclick=()=>move(0)
+canvas.onkeydown=e=>{
+  if(e.key==='+'||e.key==='=')move(goal+.25)
+  if(e.key==='-')move(goal-.25)
+  if(e.key==='Home')move(0)
+  if(e.key==='Enter')find('dashboard').click()
+}
+new ResizeObserver(draw).observe(canvas)
+</script>
+</html>

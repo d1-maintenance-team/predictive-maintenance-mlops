@@ -1,3 +1,5 @@
+> Historical snapshot, 25 November 2026. See README.md for the current deployment and scores.
+
 # Project Audit: Predictive Maintenance MLOps
 
 **Scope:** repository and existing Gradient Boosting workstream, read-only audit on 2026-11-25. No model training or artifact replacement was performed for this audit. Existing working-tree changes in `ml/xgboost/` were treated as user work and preserved.

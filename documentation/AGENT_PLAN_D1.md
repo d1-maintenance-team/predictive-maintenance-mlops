@@ -1,0 +1,547 @@
+# AGENT PLAN — D1 Predictive Maintenance (FD001): compliance fixes, Grafana redesign, 3D frontend, LSTM ≤ 10.6
+
+Audience: an AI coding agent working in `C:\IoT-Cloud-project\predictive-maintenance-mlops`.
+Read this whole file before acting. Execute the workstreams in the order given in §8. Each task has an **Accept** line: do not mark a task done until that check passes and you have recorded the evidence (command output, file, screenshot) in `documentation/AGENT_LOG.md`.
+
+## Requirement sources: only these two
+
+1. **Consignes**: `C:\IoT-Cloud-project\Les Consignes des Mini projets TDIA2 (1).pdf` (1 page). Summary:
+   - Sensors are simulated (Wokwi, Python scripts, public dataset replay, or a smartphone).
+   - No paid cloud and no credit card: the "cloud" is reproduced locally with Docker Compose.
+   - Free tools only: open-source software, or free tiers that need no card.
+   - Machine: 8 GB RAM (16 GB advised for Kafka).
+   - Common stack, all in **one `docker-compose.yml`**:
+     - **Mosquitto** (MQTT broker, **TLS and ACL**)
+     - **Node-RED** (validation, rules, edge gateway)
+     - **InfluxDB 2 or TimescaleDB** (storage)
+     - **Grafana** (dashboards **and alerts**)
+     - plus the subject-specific layer (AI, security, orchestration or API).
+   - A Wokwi ESP32 must go through a public broker bridged to the local Mosquitto, with a unique topic prefix and no sensitive data. This applies only if Wokwi is used; Python replay is allowed instead.
+   - Code goes in a Git repo (GitHub or GitLab, free accounts).
+   - Full chain: sensor → broker → processing → storage → visualisation.
+   - The NASA C-MAPSS dataset is assigned to D1.
+2. **Subject sheet D1** (screenshot `C:\IoT-Cloud-project\Screenshot 2026-12-12 201239.png`):
+   - Domain: Industrie 4.0, real-time predictive maintenance with an MLOps chain.
+   - Description: predict the remaining useful life (RUL) of an engine, so maintenance happens before the failure.
+   - **Objective:** RMSE on the **FD001** subset **compared with a published reference**, and **a demonstration of retraining after a simulated drift**.
+   - **Challenges:** windowing of the time series, **normalization per operating regime**, **order and delay of messages in the stream**.
+   - Steps:
+     1. Replay NASA C-MAPSS as an **MQTT** sensor stream, then route it into **Kafka (KRaft mode)**.
+     2. Train and compare **two RUL models** (gradient boosting, LSTM or CNN-1D) and **version them in MLflow**.
+     3. **Serve the best model via FastAPI** and **display the RUL of every engine in Grafana**.
+     4. **Monitor data drift with Evidently and trigger a retraining.**
+   - Tools: Kafka, MLflow, drift, Python, FastAPI, Evidently, Grafana.
+   - Team: Jihan Benzerkane and Maroua Arbouni.
+
+**Do NOT use `C:\IoT-Cloud-project\TP_D1_Predictive_Maintenance.pdf` as a source of requirements, thresholds, code or numbers.** The user says it may be wrong. Ignore its exercises, its suggested thresholds (20/25/50), its "cap 125" rule, its ports, its file layout and its reference numbers. Anything in this plan that is not in the two sources above is a **design choice** made for quality, and is labelled as such.
+
+---
+
+## 0. Hard constraints (never violate)
+
+1. **Free and local only** (Consignes). No paid cloud, no service that needs a credit card, no runtime CDN. Bundle all JS and fonts locally so the demo works offline. Use only OSS libraries (MIT, Apache, BSD or OFL).
+2. **One `docker-compose.yml`** contains the common stack plus the D1 layer. The machine has **16 GB of RAM** (15.4 GB usable), which matches the consignes' 16 GB advice for Kafka subjects, plus an RTX 3080 Laptop GPU with 8 GB. **RAM budget: the whole stack must stay ≤ 10 GB under demo load**, leaving room for Windows, the browser and a GPU training run. Don't add heavy services (Kubernetes, Spark, an extra database).
+3. **Never tune on the official test set.** `data/test_FD001.txt` and `data/RUL_FD001.txt` may be read only by the final evaluation script, once per locked candidate. Every selection (epochs, cap, bias, hyper-parameters, ensembles) uses training engines only, via engine-level CV. Log every official-test evaluation in `documentation/AGENT_LOG.md`, including the ones that don't improve.
+4. **Report metrics truthfully.** Official RMSE means one prediction per test engine (the last observed cycle), against the **uncapped** truth in `RUL_FD001.txt`, with predictions clipped to `[0, cap]`. Label any capped-truth number explicitly and never mix the two protocols.
+5. **Do not break the working stack.** Before changing infra, save `docker compose ps` and the test-suite output as the baseline. Never run `docker compose down -v`, which wipes the MLflow and InfluxDB volumes.
+6. **Secrets.** `.env` is gitignored. Never print, commit or hardcode tokens or passwords.
+7. **Git** (Consignes). Work on branch `feature/final-polish`, created from the current `feature/xgboost-model`. That branch has a lot of uncommitted work: commit it first, as-is, with the message `chore: snapshot before agent plan`. Make small commits, one per task, and do not push unless the user asks.
+8. **No brand impersonation in the frontend.** Use a generic airliner and a generic turbofan, with no manufacturer or agency logos. Citing "NASA C-MAPSS dataset" as the data source is fine.
+
+---
+
+## 1. Verified current state (audited 2026-12-12)
+
+| Area | Fact (verified) |
+|---|---|
+| Stack | 8 containers up and healthy in one compose file: mosquitto, kafka (KRaft 3.9.0), influxdb 2.7, grafana (`latest`, currently 13.3.2), mlflow 3.18, fastapi, nodered, consumer. Host ports: MQTT 1884, Node-RED 1881. |
+| Flow | replay → Mosquitto `turbofan/raw/<id>` → Node-RED validate → HTTP POST to FastAPI `/telemetry/publish` → Kafka `turbofan-telemetry` (key = engine_id, 3 partitions) → consumer (event-time buffer) → FastAPI `/predict` → InfluxDB `engine_health` → Grafana. |
+| Served model | `/health` → `model_type: xgboost`, `rul_cap: 130`, `source: local:/app/models/xgboost/final_ensemble`. It is loaded from disk, **not from MLflow**. |
+| MLflow registry | `fd001_rul_lstm@production` → v5 (LSTM). `fd001_xgboost` v1 has no alias. `fd001_lstm_study` v1. **The registry champion ≠ the served model.** The subject asks to version the models in MLflow and serve the best one. |
+| Scores (official test, uncapped truth) | XGBoost 5-fold at cap 130: **RMSE 10.786**, NASA 168.8. Archived LSTM (`artifacts/lstm`): 14.32. CPU-study LSTM (`artifacts/lstm_study`): **15.644**, NASA 319. The comparison table has one published reference (Zheng et al. 2017 LSTM, 16.14). |
+| GPU | `nvidia-smi` shows an RTX 3080, but torch is `2.10.0+cpu` (`cuda False`), so the LSTM study ran **8 epochs on CPU**. |
+| InfluxDB | Only **19** `predicted_rul` points exist in the last 30 days, so the dashboard is effectively empty. |
+| Grafana | 1 dashboard with 13 panels and mixed English/French titles. Every series uses a fixed grey (`#434542`), so engines can't be told apart. Several plumbing panels (padded vs full window, p95 latency, event lag, duplicate counters). One alert rule (`RUL < 25`), state **NoData**, with **no contact point** provisioned. |
+| Thresholds | API status: CRITICAL < 20, WARNING < 50. Bar gauge: red < 25, orange 25–50. Alert: < 25. **These are inconsistent with each other.** |
+| Node-RED | Validates the schema and finite values, but rejects only `abs(sensor) > 10000`. An obviously corrupt reading such as `s4 = 9999` **passes** (verified: `Math.abs(9999) > 10000 === false`). |
+| Simulator | `simulator/replay_mqtt.py` has `--drift`, but **no** out-of-order, delay or duplicate injection, so the subject challenge "ordre et retard des messages" can't be demonstrated live. |
+| Consumer | Handles reordering, deduplication and late drops, but the late horizon is `40 + 360 = 400` cycles, so a late drop practically never happens in a demo. |
+| Drift | `monitoring/drift_detection.py` builds an Evidently report, but the **decision** comes from a separate scipy KS loop, not from Evidently's result. Nothing runs it periodically. `retrain_pipeline.py` retrains an **LSTM** while the served model is XGBoost. |
+| Mosquitto | `allow_anonymous true`, no ACL, no TLS. **The Consignes diagram requires "TLS et ACL".** |
+| Docs | `Explanation.txt` says the LSTM "outperforms the XGBoost baseline (17.90)", while the README says XGBoost is at 10.79 and beats the LSTM. **The two contradict each other.** |
+| Tests | Last log: 33 passed, 1 skipped. An earlier run had 2 failures (the Grafana query test and the MLflow 5-fold registration). Re-verify. |
+| Frontend | `api/engine.html` is a 2D canvas cutaway with a zoom slider, in French. No 3D and no project explanation. |
+
+---
+
+## 2. Workstream A: compliance with the consignes and the subject
+
+### A1. Node-RED as a real validation gate (Consignes: "Validation, règles")
+- File: `infrastructure/nodered/flows.json`, function node "Validate schema and sensor bounds".
+- **Design choice:** replace `abs > 10000` with **per-sensor plausible ranges**. Each range is the training minimum and maximum widened by 10 % of the range. Compute them once with `infrastructure/nodered/compute_bounds.py` (training engines only) and embed the result in the node as a constant.
+- On rejection, call `node.warn(reason)` and route the message to the "Rejected" debug output.
+- **Accept:** an integration test publishes a message with `s4 = 9999` and finds no Kafka record and no InfluxDB point for that cycle, while a valid message still goes through. Add it to `tests/test_infrastructure_integration.py`.
+
+### A2. Make the "order and delay" challenge demonstrable (subject challenge)
+- Add these flags to `simulator/replay_mqtt.py` (all seeded via `--seed`):
+  - `--shuffle-window K`: permute messages within blocks of K.
+  - `--delay-prob p --delay-cycles D`: hold a message back and emit it D messages later.
+  - `--duplicate-prob p`: re-send a payload.
+  - `--outlier-prob p`: inject a corrupt reading, to exercise A1.
+  - Keep `--drift`.
+- Add a consumer env/CLI option `LATE_HORIZON`: default 400, and a small value (for example 30) for demos, so that late drops actually happen.
+- **Accept:** a replay of 3 engines with all the injections on produces non-zero `out_of_order_fixed`, `duplicates_ignored` and `late_dropped` counters in InfluxDB. The Node-RED rejection warnings must also appear. Add a short `documentation/ORDER_AND_DELAY.md`, generated by running the real `EngineRollingBuffer`, with a small table: arrival order → action → sorted buffer → window emitted?
+
+### A3. MQTT → Kafka routing (subject step 1) [optional, design choice]
+- Today Node-RED POSTs to FastAPI, which produces to Kafka. This satisfies "MQTT then Kafka", but it mixes ingestion and inference in one service.
+- Cleaner option: Node-RED publishes valid messages to `turbofan/clean`, and a small `streaming/mqtt_kafka_bridge.py` service consumes them and produces to Kafka. It uses QoS 1, `key=str(engine_id)`, `acks=all`, and a synchronous `get()`. Run it as a compose service with `mem_limit` 256 MB.
+- Do this **only after** A1, A2, A4, A5 and the B workstream are done. If you skip it, document the current design in the README in two sentences.
+- **Accept (if done):** the end-to-end test passes through the new path.
+
+### A4. Mosquitto ACL and TLS (Consignes diagram: "TLS et ACL"): **required**
+- `infrastructure/mosquitto/mosquitto.conf`:
+  - TLS listener on 8883: `cafile`, `certfile`, `keyfile` under `/mosquitto/certs`.
+  - Optionally a 1883 listener bound to the Docker network only, for internal clients. Prefer TLS everywhere if it is simple.
+  - `allow_anonymous false`, `password_file`, `acl_file`.
+- `infrastructure/mosquitto/make_certs.sh` (openssl, free) generates a local CA and a server cert with SAN `mosquitto`, `localhost`, `127.0.0.1`. Certs are gitignored.
+- Users and ACLs:
+  - `replay`: write `turbofan/raw/#`
+  - `nodered`: read `turbofan/raw/#`, write `turbofan/clean/#` and `turbofan/rejected/#`
+  - `bridge`: read `turbofan/clean/#` (only if A3 is done)
+  - `health`: write `health/check`
+- Create the password file at container start from `.env` values (an entrypoint running `mosquitto_passwd -b`). Add the new keys to `.env.example`.
+- Update the replay (`--tls --cafile`, user and password from env), the Node-RED broker node (TLS + credentials from env) and the healthcheck.
+- **Accept:** an anonymous client is refused. A client without TLS on 8883 is refused. A user publishing outside its ACL is silently denied. The full pipeline still works over TLS.
+
+### A5. One champion, versioned in MLflow, served by FastAPI (subject steps 2–3)
+- Register the 5-fold XGBoost ensemble as an MLflow **pyfunc** `fd001_rul_champion`, including the normalizers, metadata and manifest as artifacts, and set alias `@production`. Log the competing model (LSTM) in the same experiment, with the same metrics, so the comparison is visible in MLflow.
+- FastAPI loads `models:/fd001_rul_champion@production`. It falls back to the local bundle only if MLflow is unreachable, and reports that in `/health` (`source`). `/health` returns `registered_model`, `version`, `alias`, `rul_cap` and `model_type`.
+- After workstream E, if the LSTM wins, register it as a new version of the same name and move the alias. Keep exactly one production name.
+- **Accept:** `/health` shows `source: mlflow`, the MLflow UI shows exactly one `@production`, and both models appear side by side in one experiment.
+
+### A6. Drift → retraining, actually running (subject step 4 and objective)
+- Take the drift decision **from Evidently's result** in `monitoring/drift_detection.py`: the dataset-drift flag, the share of drifted columns and the per-column results from the snapshot. Keep KS only as a logged cross-check.
+- Add a compose service `drift-monitor` (same image, `python -m monitoring.drift_loop`, `mem_limit` 512 MB). Every `DRIFT_INTERVAL_S` (default 120) it:
+  - runs the check;
+  - writes measurement `drift` to InfluxDB (fields `drift_share`, `n_drifted`, `dataset_drift`, `retrain_triggered`, `promoted`);
+  - saves the HTML report to a volume.
+  
+  The cooldown is configurable (0 for the demo).
+- `monitoring/retrain_pipeline.py` retrains **the model family currently at `@production`**, reading the alias's tags. **Design choice for the gate:** the candidate must have lower RMSE than the champion on the same held-out validation engines, both under drift and on clean data. Only then promote the alias and call `POST /reload`. Log the candidate in MLflow either way.
+- **Accept:** `replay --drift` produces dataset drift in InfluxDB within 2 intervals, a new MLflow run, a logged gate decision, and an alias that moves only when the gate passes. Save screenshots of the Evidently report and the MLflow registry to `documentation/evidence/`.
+
+### A7. Comparison with a published reference (subject objective)
+- `evaluation/compare_models.py` puts at least two published FD001 references next to our models. Candidates: Zheng et al. 2017 (LSTM) and Li et al. 2018 (deep CNN). **Verify each number from the original paper** (title, table and value) before using it, and write the citation and its protocol (RUL cap, how test truth is treated) into the table. Do not copy numbers from the TP PDF.
+- For each of our models, output: RUL cap used, RMSE, MAE, NASA score and protocol. If the published paper's protocol differs from ours (for example, a capped test truth), say so in a "comparable?" column.
+- **Accept:** `artifacts/reference_fd001/comparison_table.md` contains both references with citations, both of our models, and the protocol columns.
+
+### A8. Hygiene
+- Pin images: `grafana/grafana:13.3.2` and a fixed `nodered/node-red:<version>`, with no `latest`.
+- Memory limits (keep within the §0.2 budget of ≤ 10 GB): `KAFKA_HEAP_OPTS="-Xms512m -Xmx1g"` and a `mem_limit` on every service. Measure the total with `docker stats --no-stream` during a replay and write it in the README. The Docker Desktop / WSL2 memory setting must allow it: put `memory=10GB` in `%UserProfile%\.wslconfig` only if the current limit is lower, and tell the user before changing it.
+- Generate one results table from `artifacts/*/metrics.json` (`evaluation/results_table.py`), and make `README.md` and `Explanation.txt` agree with it. That fixes the contradiction noted in §1.
+- Run `python -m pytest -q tests` with the stack up, and fix any failures.
+- **Accept:** all tests pass, `docker compose config --quiet` succeeds, and the measured RAM is documented.
+
+---
+
+## 3. Workstream B: Grafana redesign (Consignes: "Tableaux de bord et alertes"; subject: "afficher la RUL de chaque moteur")
+
+Problem as the user describes it: "complicated to understand, a lot of JSON, overwhelming". Causes:
+- 13 panels mixing business information and plumbing;
+- grey-only series;
+- a mix of English and French;
+- RUL plotted against wall-clock time, which is meaningless when the replay speed changes;
+- no explanatory text;
+- a 600-line JSON file that nobody can maintain.
+
+### B1. Generate the dashboards from readable Python
+- `infrastructure/grafana/build_dashboards.py` uses only the stdlib. Small helper functions (`stat()`, `timeseries()`, `bargauge()`, `table()`, `text()`, `xy()`) each take a title, a short Flux query, a unit, thresholds and a description, and the script writes the provisioning JSON.
+- The JSON files become build outputs, each with a header saying "GENERATED — edit build_dashboards.py". Keep the script under about 250 lines.
+- The bucket name comes from one constant, in the dashboards and in the alert rule.
+- **Accept:** running the script reproduces the committed JSON exactly, enforced by a unit test.
+
+### B2. Dashboard 1: "Fleet Health" (`uid: fleet-health`, the home dashboard)
+Use one language (see D1 for the language choice) and a dark theme. At most 7 panels:
+1. **Text banner**: "Each line is one engine. RUL = cycles left before failure. Green = healthy · Orange = plan maintenance · Red = critical."
+2. **Three stat tiles**:
+   - *Engines monitored*.
+   - *Critical engines* (background red when the count is above 0).
+   - *Lowest RUL*, with the engine id shown.
+3. **RUL vs cycle**: an XY chart with x = `cycle`, y = `predicted_rul`, one coloured series per engine, and threshold bands drawn as background. This replaces "RUL vs time".
+4. **Bar gauge "Latest RUL per engine"**: sorted ascending (most urgent first), min 0, max = the model's cap.
+5. **Table "Maintenance queue"**: engine | last cycle | predicted RUL | status | model version. Sort by RUL ascending and colour the status cells.
+6. **Stat "Data drift"**: "x / 14 sensors drifted" from measurement `drift` (written by A6), with a sparkline.
+7. **Annotations**: "drift detected" and "new model promoted" events.
+
+Give every panel a one-sentence `description`, and set `noValue: "Waiting for data — start the replay"`. The only variable is `engine_id` (multi-select, with All).
+
+### B3. Dashboard 2: "Pipeline Diagnostics" (`uid: pipeline-diagnostics`)
+Move the technical panels here, in **collapsed rows**:
+- Latency: API p95 and event lag.
+- Message order: duplicates, late drops, reorders (the A2 demo).
+- Sensors: 14 series for one engine.
+- Warm-up: padded vs full window.
+
+Link the two dashboards to each other.
+
+### B4. One set of thresholds [design choice]
+- Define `RUL_CRITICAL` (default 20) and `RUL_WARNING` (default 50) once, in `.env` / `.env.example`. FastAPI status, the Grafana colours, the alert and the frontend all read these same values.
+- The alert fires when the latest RUL is below `RUL_CRITICAL`. Drop the extra 25 value: one threshold, one meaning.
+
+### B5. Alerts with a destination (Consignes: "alertes")
+- In `infrastructure/grafana/provisioning/alerting/rul-critical.yml`:
+  - `noDataState: OK`, so a stopped replay doesn't fire.
+  - `for: 2m` with interval `1m`.
+  - The summary includes `{{ $labels.engine_id }}` and the value.
+- Provision a **webhook contact point** to `http://fastapi:8000/alerts`, plus a notification policy. Add `POST /alerts` to FastAPI (it keeps the last 50 alerts in memory) and `GET /alerts`, which the frontend shows.
+- **Accept:** during a replay, an engine whose RUL falls below the threshold puts the alert into Firing, and `GET /alerts` lists that engine.
+
+### B6. Demo data
+- `scripts/demo_replay.ps1` replays about 10 test engines at rate 10, with moderate fault injection. Choose the engines from `RUL_FD001.txt` so that at least 2 reach the critical zone.
+- **Accept:** a screenshot of a populated Fleet Health dashboard is saved to `documentation/evidence/grafana_fleet.png`. Use a headless browser, or ask the user to take it.
+
+---
+
+## 4. Workstream C: project name
+
+| Name | Why |
+|---|---|
+| **CycleLeft** | RUL literally means "cycles left". Short and memorable, and it names the predicted quantity. |
+| HPC Sentinel | Watches the High-Pressure Compressor, the component that degrades in FD001. |
+| TurboPulse | A live heartbeat of turbofans (streaming). |
+| Last Cycle | Points to end of life. |
+| AeroWear | The wear of aero engines. |
+| RUL Radar | Monitoring and early warning. |
+
+**Chosen: CycleLeft.** Tagline: *"How many cycles does this engine have left?"* Sub-tagline: *"Real-time RUL prediction for turbofan engines — NASA C-MAPSS FD001."*
+Use the name for the frontend title, the FastAPI `title`, the Grafana folder and the README H1. The repo name stays unchanged.
+
+---
+
+## 5. Workstream D: 3D scroll-story frontend ("like ouma-olive.vercel.app")
+
+### D0. What the reference site does (analysed from its JS/CSS bundle)
+- **Stack:** Vite, **Three.js** with procedural geometry (no .glb files), **GSAP + ScrollTrigger** for scroll-scrubbed camera moves, **Lenis** for smooth scrolling.
+- **Pattern:** the scene is built up and zoomed step by step as you scroll. Each step pins a short title and 2–4 "label: value" fact cards.
+- **Look:** dark background `#0C1016`; accents amber `#E8923C`, teal `#38B2AC` and red `#E05A47`; fonts Archivo plus a handwritten accent font for annotations.
+- Reproduce the technique and the feel, not the site's content or assets.
+
+### D1. Tech, layout, language
+- New folder `frontend/`: Vite, vanilla TypeScript. Dependencies: `three`, `gsap`, `lenis`. Self-host the fonts (Archivo and Architects Daughter, both OFL) under `frontend/public/fonts/`, because the Consignes require free tools and the demo must work offline.
+- **Language:** put every string in `frontend/src/i18n.ts` with `en` and `fr`, plus a toggle. The default is **French**, the language of the consignes and the subject. The English copy below is the source text: translate it faithfully.
+- Build with a multi-stage `Dockerfile`: a `node:20-alpine` build stage, then copy `dist` into the Python image. FastAPI mounts `StaticFiles(directory="frontend/dist", html=True)` at `/`, and the JSON API lives under `/api/*`. Keep the old `engine.html` at `/legacy` until the new page is accepted.
+- New API endpoints in `api/main.py` (the InfluxDB token stays on the server):
+  - `GET /api/fleet` → latest `{engine_id, cycle, predicted_rul, status, time}` per engine.
+  - `GET /api/engine/{id}/history` → `[{cycle, predicted_rul}]`.
+  - `GET /api/model-card` → champion name, version and cap, official RMSE/MAE/NASA, the challenger's metrics and the verified published references (from A7). Read it from MLflow tags or `artifacts/*/metrics.json`. **Never hardcode numbers in the frontend.**
+  - `GET /api/drift` → the latest drift result.
+  - `GET /alerts` (from B5).
+- The Vite dev server proxies `/api`, `/health` and `/alerts` to `localhost:8000`.
+
+### D2. 3D models (procedural and generic, in `frontend/src/scene/`)
+- `airplane.ts`, a generic twin-engine airliner:
+  - fuselage from a `LatheGeometry` profile;
+  - swept wings and tailplane from an `ExtrudeGeometry` of 2D trapezoids, with a slight dihedral;
+  - a vertical fin;
+  - two under-wing nacelles, the **left** one being the zoom target;
+  - `MeshStandardMaterial` in light grey, lit by a `RoomEnvironment` PMREM.
+- `turbofan.ts`, the engine internals on the nacelle axis:
+  - spinner and **Fan** (about 22 blades);
+  - **LPC** (3 rows);
+  - **HPC** (9 rows, radius decreasing towards the rear);
+  - **Combustor** (an emissive orange torus);
+  - **HPT** (2 rows) and **LPT** (4 rows);
+  - **Nozzle**.
+  
+  Build each blade row as one `InstancedMesh`, and spin the shafts in the render loop.
+- Nacelle cutaway: a scroll-driven `THREE.Plane` clipping plane (`renderer.localClippingEnabled = true`), with the cowl fading to a 0.15-opacity wireframe.
+- HPC highlight: colour the HPC instances (`instanceColor`) from the **live RUL of the selected engine** (`/api/fleet`), using the shared thresholds from B4. Healthy is teal, warning amber, critical red. Add a pulsing edge outline (`EdgesGeometry`).
+- Labels: HTML overlay labels projected from 3D anchor points every frame (`Vector3.project`), with leader lines in the handwritten font.
+
+### D3. Scroll scenes (a GSAP timeline scrubbed by ScrollTrigger, with pinned sections). Keep the copy this short.
+
+| # | Scroll | Camera / 3D | On-screen text (source EN) |
+|---|---|---|---|
+| 0 | 0–8 % | Airplane slowly banking against a dark sky. | **CycleLeft** · "How many cycles does this engine have left?" · ↓ |
+| 1 | 8–18 % | Orbit around the aircraft. | "A jet engine wears out a little every cycle." · "Repair too late: failure. Too early: wasted money." |
+| 2 | 18–32 % | Dolly to the left nacelle; the cowl slices open. | "Inside the turbofan" · labels Fan → Compressors → Combustor → Turbines → Nozzle |
+| 3 | 32–48 % | Push into the **HPC**. Other stages dim and the HPC glows. | **"High-Pressure Compressor"** · cards: *Dataset* NASA C-MAPSS FD001 · *Fault* HPC degradation · *Conditions* one operating regime · *Goal* predict RUL, the cycles left before failure |
+| 4 | 48–58 % | Sensor dots light up; particles stream out. | "21 sensors, 14 useful." · "Wear shows as slowly rising temperatures and drifting pressures." |
+| 5 | 58–70 % | Particles flow through 6 floating nodes. | Replay → **MQTT** (TLS) → **Node-RED** (validate) → **Kafka KRaft** → **FastAPI** (predict) → **InfluxDB** → **Grafana** · "Late and out-of-order messages are re-sorted by cycle." |
+| 6 | 70–82 % | Window brackets slide along a sensor line; bars rise. | "Each prediction reads a window of recent cycles." · "Normalized per operating regime." · "Two models compared: XGBoost vs LSTM." · RMSE bars for our models and the published references (from `/api/model-card`). |
+| 7 | 82–90 % | An amber wave distorts the particles. | "Sensors drift → Evidently detects it → retrain → promote only if better." · live drift share (from `/api/drift`) |
+| 8 | 90–100 % | Back to the HPC close-up, coloured by live RUL. | Engine selector · big RUL + status chip · mini RUL-vs-cycle sparkline · latest alerts · **"Open Grafana dashboard ↗"** (`/d/fleet-health?var-engine_id=<id>`) · footer: Jihan Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027 · "Schematic engine, not to scale. Data: NASA C-MAPSS (simulated)." |
+
+### D4. Quality bar
+- Performance: renderer `pixelRatio = min(devicePixelRatio, 1.5)`, under 200 draw calls, no heavy post-processing. Aim for 60 fps on the dev laptop and at least 30 fps on integrated graphics. The JS bundle must be under 900 KB gzipped.
+- With `prefers-reduced-motion`, disable Lenis and switch scenes with fades.
+- If WebGL is unavailable, show a static fallback (prerendered images of scenes 0, 3 and 8, plus the text). The page must work down to 390 px wide.
+- If the API is down, show "Live data unavailable — start the stack". The story itself must still work.
+- **Accept:**
+  1. `npm run build` succeeds offline.
+  2. After `docker compose up -d --build`, the page is served at `http://localhost:8000/`.
+  3. The HPC changes colour when an engine turns critical during a replay.
+  4. The Grafana button opens Fleet Health filtered on the selected engine.
+  5. Lighthouse desktop performance is 80 or higher.
+  6. Screenshots of scenes 0, 3, 6 and 8 are saved to `documentation/evidence/`.
+
+---
+
+## 6. Workstream E: LSTM official-test RMSE ≤ 10.6 (without touching the test set)
+
+### E0. Diagnosis (computed from `artifacts/lstm_official/per_engine_predictions.csv`)
+- LSTM-study RMSE by true-RUL band:
+
+  | True RUL band | LSTM | XGBoost |
+  |---|---:|---:|
+  | 0–30 | 3.9 | 3.3 |
+  | 30–60 | 6.8 | 6.1 |
+  | 60–90 | 20.0 | 14.4 |
+  | 90–125 | 16.8 | 12.1 |
+  | 125–145 | 26.2 | 15.6 |
+
+  → The LSTM is good near failure but **bad on healthy, young engines**, and it is **biased low**. For engines with true RUL above 110 it predicts 10–45 cycles too few (engine 30: true 115, predicted 69; engine 88: true 115, predicted 84).
+- Root causes, most likely first:
+  1. **Under-training:** 8 CPU epochs, with the GPU unused.
+  2. **Asymmetric loss** (`over_weight = 1.25`): it pushes predictions down, which costs RMSE.
+  3. **The cap sets a floor:** the truth is uncapped (max 145; 11 engines above 125, 8 above 130). A perfect model clipped at the cap would still score RMSE 3.74 at cap 125, 2.40 at 130, 1.27 at 135 and 0.54 at 140.
+  4. **Short histories:** test lengths go down to 31 cycles, and 4 engines have fewer than 40. The model doesn't know the engine is young, and padding by repeating the first row looks like a steady state.
+- The LSTM and XGBoost errors correlate at 0.81, so blending today gives nothing (11.19).
+
+### E1. Enable the GPU (dev machine only; inference in Docker stays on CPU)
+```powershell
+.\.venv\Scripts\python -m pip uninstall -y torch
+.\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
+.\.venv\Scripts\python -c "import torch;print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+If the driver doesn't support cu126, use the newest `cu12x` index it does support. Keep the Dockerfile's CPU wheel unchanged.
+
+### E2. Lock the protocol before any experiment
+- **Outer evaluation:** 5 engine folds over the 100 training engines (`data/splits/fd001_seed42.json`), with the existing test-like synthetic cut points (`active_multi`, 10 per engine, from `ml/xgboost/study.py`). Report RMSE against the **uncapped** RUL at each cut, plus NASA score, bias and per-band RMSE.
+- **Inner selection:** 3 inner engine folds within each outer fold, used for early stopping, the epoch count, the cap, the bias shift and the hyper-parameters.
+- Write `artifacts/lstm_v7/protocol.json` (folds, cuts, seeds, search space, decision rule) and commit it **before** running anything.
+- **Decision rule:** the lowest outer-CV RMSE wins. Within 0.1 of each other, prefer the simpler model, then the lower NASA score.
+
+### E3. Training recipe (new `ml/lstm/v7.py`, reusing the helpers in `ml/lstm/model.py` and `ml/lstm/study.py`)
+Apply the changes one at a time, each as an MLflow run in experiment `D1-FD001-LSTM-v7`, so you can measure what each one is worth:
+1. **Train to convergence:** up to 150 epochs, with early stopping on inner-val RMSE (patience 20). AdamW, OneCycleLR, gradient clipping at 1.0, batch 128, `torch.autocast` mixed precision.
+2. **Loss = plain MSE** (`over_weight = 1.0`) for the RMSE champion. Report the asymmetric variant separately as a "safety" model, judged on the NASA score.
+3. **Cap as a hyper-parameter**, chosen from {125, 130, 135} on inner CV. Scale the target to [0, 1] by dividing by the cap. When comparing with XGBoost, report each model's cap (A7).
+4. **Age input:** add the normalized current cycle (`cycle / 362`) as a feature. `RUL_LSTM(age=True)` already supports it in the head; also test it as a per-timestep channel. This is causal, because the cycle count is known at inference time, and it targets the young-engine underprediction.
+5. **Padding:** pad with zeros plus a **mask channel**, instead of repeating the first row. Try windows of 30, 40 and 50. In training, also use random-prefix windows of at least 10 cycles, so the model sees short histories.
+6. **Inputs** (scaler fitted on the fold's training engines only):
+   - (a) the 14 raw sensors, z-scored;
+   - (b) raw + EMA10;
+   - (c) raw + "delta from the engine's own causal baseline" (the mean of the first ≤ 10 available cycles).
+   
+   **Normalization per operating regime (subject challenge):** keep `RegimeNormalizer` (KMeans on the 3 settings, then one scaler per regime). Show in `notebooks/data_exploration.ipynb`, with a settings scatter plot and the silhouette for k = 1..6, that FD001 has a single regime. Note that the same code handles FD002 and FD004 (6 regimes).
+7. **Sampling:** give each engine equal weight (inverse window count), and oversample cut points with RUL between 60 and 130.
+8. **Augmentation:** Gaussian input noise with σ ∈ {0, 0.02, 0.05} (in scaled units), training only.
+9. **SWA:** average the weights over the last 25 % of epochs (`torch.optim.swa_utils`).
+
+### E4. Hyper-parameter search (Optuna, MIT)
+- Search space:
+  - window {30, 40, 50}
+  - conv {on, off}
+  - hidden {64, 96, 128}
+  - layers {1, 2}
+  - bidirectional {T, F}
+  - pooling {terminal, attention}
+  - dropout [0.1, 0.35]
+  - max_lr [3e-4, 3e-3] (log)
+  - weight_decay [1e-5, 1e-3] (log)
+  - noise σ
+  - cap
+- Run 60 trials with TPE and a MedianPruner on the inner folds of outer fold 0. Then re-validate the top 3 configs on all 5 outer folds. Budget: about 2–4 GPU hours, stored in `artifacts/lstm_v7/optuna.db` so the study can resume.
+
+### E5. Variance reduction
+- **Seed × fold ensemble:** 5 folds × 4 seeds = 20 models, averaged.
+- **Causal test-time averaging:** average `pred(t−k) − k` for k = 0..k_max, using only when history ≥ window + k_max. Choose k_max ≤ 4 on inner CV.
+- **Bias shift:** one additive constant chosen on the OOF predictions over [−5, +5], then frozen.
+- **Final refit:** retrain on **all 100 engines** for `median(best_epoch) × 1.1` epochs, for each seed.
+
+### E6. Final evaluation and registration
+- Run `python -m ml.lstm.v7 --final --evaluate-official` **once**. It writes `artifacts/lstm_v7/official.json` and the per-engine CSV; record the run in `AGENT_LOG.md`.
+- Register the result as a new version of `fd001_rul_champion`: a pyfunc containing the scalers, config and test-time-averaging settings. Move `@production` only if it beats the current champion on the locked CV rule, then confirm on the official test.
+- Regenerate the model card, the comparison table, the README and `Explanation.txt` from the JSON files.
+
+### E7. Expected trajectory (planning estimates, not promises)
+
+| Step | Expected official RMSE |
+|---|---|
+| Current LSTM | 15.6 |
+| + GPU convergence + plain MSE | about 12.5–13.5 |
+| + age input + mask padding + tuned cap | about 11.3–12.3 |
+| + Optuna config + seed × fold ensemble + test-time averaging + SWA + bias shift | about 10.4–11.3 |
+
+10.6 is at the edge of what has been reported for LSTMs on FD001 under the uncapped-truth protocol. If the honest result lands between 10.6 and 11.3, **report it as it is**. The allowed next levers, validated on CV only, are:
+- (a) a Transformer-encoder or TCN, presented as a separate model and not called an LSTM;
+- (b) a CV-weighted LSTM + XGBoost stack, labelled "hybrid".
+
+Never re-run the test to choose seeds or epochs.
+
+### E8. Deliverables
+- `ml/lstm/v7.py`
+- `tests/test_lstm_v7.py`, with two checks:
+  - causality: changing future cycles doesn't change the prediction at t;
+  - no leakage: the test files are never read outside `--evaluate-official`.
+- `artifacts/lstm_v7/{protocol.json, cv_results.csv, official.json, per_engine.csv, plots/*.png}`
+- the MLflow runs
+- the updated comparison table
+
+---
+
+## 6a. Workstream F: project improvements (within the consignes and the subject)
+
+These go beyond the minimum. Every item must still satisfy §0: free, local, inside the single `docker-compose.yml`, within the ≤ 10 GB stack budget (§0.2). **No new heavy service:** no Kubernetes, no Spark, no extra database, no paid API. Each item names the requirement it strengthens. Do them after the required workstreams, in the order listed (highest value first).
+
+### F1. Live accuracy monitoring with ground truth (strengthens: subject objective "RMSE on FD001")
+- For the replayed test engines, the true RUL is known for every cycle: `RUL_FD001[eid] + (last_cycle[eid] − cycle)`. The consumer looks it up from a small truth table, loaded at startup from `data/RUL_FD001.txt` and the test lengths, and writes `true_rul` and `abs_error` next to `predicted_rul`.
+- **Rule:** the truth is used **only for monitoring**. It must never enter a model input, a scaler or a retraining set; add a test that checks this.
+- Grafana Fleet Health: add a stat "Live RMSE (last N predictions)", and draw the true RUL as a dashed line on the RUL-vs-cycle chart.
+- **Accept:** during a replay, the live RMSE panel shows a value, and the dashed true-RUL line follows the prediction.
+
+### F2. Prediction uncertainty (strengthens: "serve the best model", the maintenance decision)
+- The champion is already a 5-member ensemble. `/predict` also returns `rul_low` and `rul_high`: the mean ± 1.645 × the standard deviation across members, clipped to [0, cap]. Check the coverage on CV, and report it in the model card ("x % of true RUL fall in the band").
+- Status logic **[design choice]:** compute the status from `rul_low`, so the conservative estimate drives the warning.
+- Grafana: show the uncertainty band on the RUL chart. Frontend scene 8: show "RUL 42 (35–49)".
+- **Accept:** the band appears in Grafana, and the coverage on CV is documented.
+
+### F3. Explanation of each prediction (strengthens: understanding, defense)
+- XGBoost: `booster.predict(..., pred_contribs=True)` is built in, so no new dependency is needed. Aggregate the contributions per raw sensor and return the `top_factors`, e.g. `[{"sensor":"s11","effect":-6.2}, …]` (top 3).
+- LSTM (if it is the champion): an occlusion or permutation importance per sensor over the window, computed only when `explain=true` is requested (it is slower).
+- Frontend scene 8: "Why? s11 ↑, s4 ↑, s12 ↓", with a sentence that maps each sensor to its physical meaning. Read the mapping from `ml/common/sensors.py`, a single source with each sensor's name, unit and plain-language description.
+- **Accept:** `/predict?explain=true` returns the factors in under 200 ms for XGBoost.
+
+### F4. Business rules in Node-RED (strengthens: Consignes "Node-RED: validation, règles, passerelle edge")
+- Add data-quality rules beyond range checks:
+  - **stuck sensor**: the same value for N consecutive cycles;
+  - **jump**: the change from the previous cycle exceeds k × the training standard deviation of the cycle-to-cycle change;
+  - **missing cycles**: a gap in the cycle sequence per engine, kept in flow context.
+- Write rejections and warnings to MQTT `turbofan/rejected/<id>` with a `reason` field. The consumer, or a Node-RED InfluxDB-out node, records the measurement `data_quality` (engine, reason, count).
+- Grafana Diagnostics: a "Data quality" row with rejected counts by reason.
+- **Accept:** the simulator's `--outlier-prob` and a new `--stuck-sensor` option each produce their expected reason in Grafana.
+
+### F5. Richer drift scenarios (strengthens: subject "dérive simulée", Evidently)
+- Simulator `--drift-mode {offset, gradual, noise, stuck}`:
+  - `offset`: an instant bias (current behaviour);
+  - `gradual`: a linear ramp over N cycles;
+  - `noise`: the variance multiplied by k;
+  - `stuck`: a sensor frozen at one value.
+- Evidently additionally monitors **prediction drift**: the distribution of `predicted_rul` against the training OOF distribution, logged and plotted, but not used as a retraining trigger. Store per-sensor drift scores in InfluxDB, so Grafana can show *which* sensors drifted.
+- Document in `documentation/DRIFT_SCENARIOS.md` which scenarios Evidently catches and how fast (in cycles). Show honestly any it misses, e.g. a slow ramp.
+- **Accept:** a table with detection delay per scenario, generated by a script.
+
+### F6. Kafka robustness (strengthens: subject challenge "ordre et retard", Kafka)
+- Producer: `enable_idempotence=True` (or the closest option in kafka-python), `acks=all`, and a `schema_version` field in every message.
+- **Dead-letter topic** `turbofan-telemetry-dlq`: the consumer sends messages that fail to parse or fail validation there with an error header, instead of crashing. Transient FastAPI or InfluxDB failures still stop the consumer without committing, as today.
+- Consumer-lag metric: per-partition lag (end offset − committed offset), written every 10 s to the measurement `pipeline` and shown in the Diagnostics dashboard.
+- **Accept:** a malformed message ends up in the DLQ, the consumer keeps running, and the lag shows up in Grafana.
+
+### F7. Maintenance decision layer (strengthens: subject "intervenir avant la panne")
+- FastAPI `GET /api/maintenance-plan`: returns the engines sorted by `rul_low`, each with a recommended action:
+  - "inspect now" when below the critical threshold;
+  - "plan within X cycles" when below warning;
+  - "monitor" otherwise.
+  
+  Use the thresholds from B4.
+- The Grafana "Maintenance queue" table and frontend scene 8 use this endpoint's logic, so both show the same recommendation.
+- **Accept:** a unit test covers the action rules and their boundary values.
+
+### F8. Security hardening (strengthens: Consignes "TLS et ACL", no sensitive data exposed)
+- InfluxDB: **least-privilege tokens**. The consumer and drift monitor get a write-only token, Grafana and FastAPI a read-only token. The admin token is used only for setup. Create them with an init script and keep them in `.env`.
+- FastAPI: an `X-API-Key` header is required on `POST /reload` and `POST /alerts` (the key comes from `.env`, and the Grafana contact point sends it). The read endpoints stay open on localhost.
+- Grafana: anonymous access off, sign-up off.
+- MLflow is bound to `127.0.0.1` on the host.
+- **Accept:** `/reload` without the key returns 401. The consumer token can't read, and the Grafana token can't write. Check both with curl.
+
+### F9. MLOps traceability (strengthens: subject "versionner dans MLflow")
+- Every registered model version gets tags: git commit, the SHA-256 of the 3 FD001 files, the protocol manifest hash, the cap, the feature list, the CV metrics and the official metrics. Log a **model signature and input example**.
+- Add an MLflow "model card" artifact (markdown) generated from those tags. `/api/model-card` reads from it.
+- Retraining runs link back to the drift report that triggered them, via a tag holding the drift run id and an attached HTML report.
+- **Accept:** in the MLflow UI, any production version can be traced to its data, code and triggering drift.
+
+### F10. One-command demo and reproducibility (strengthens: Consignes "tout en local avec Docker Compose", Git)
+- `scripts/demo.ps1` (with an equivalent `scripts/demo.sh`), in five steps:
+  1. Check `.env` and generate missing secrets and certs.
+  2. `docker compose up -d --build --wait`.
+  3. Run a normal replay of about 10 engines.
+  4. Wait until the critical alert fires.
+  5. Run a drift replay, wait for the retrain decision, and print the URLs (frontend, Grafana, MLflow, Node-RED).
+- `scripts/reset_demo.ps1` clears only the InfluxDB demo data through the delete API. It never touches volumes with `-v`.
+- `scripts/backup.ps1` exports the MLflow DB and artifacts plus an InfluxDB backup into `backups/` (gitignored).
+- **Accept:** on a fresh clone plus the data files, `scripts/demo.ps1` reaches a populated dashboard and a retrain decision with no manual step.
+
+### F11. Free CI and code quality (strengthens: Consignes "dépôt Git (GitHub/GitLab, comptes gratuits)")
+- `.github/workflows/ci.yml` (free GitHub Actions; no card needed for public repos and the free-plan minutes). Steps: `ruff check`, unit tests that need no Docker (mark the integration tests with `@pytest.mark.integration` and skip them in CI), `docker compose config --quiet` with a dummy `.env`, and `python infrastructure/grafana/build_dashboards.py --check`.
+- Add `ruff` to a `requirements-dev.txt` and a `pre-commit` config (optional).
+- Do **not** push or enable the workflow on the remote without the user's approval (§0.7). Just commit the file.
+- **Accept:** `act` isn't required; running the same commands locally passes.
+
+### F12. Documentation for the defense (strengthens: everything; defense readiness)
+- `README.md` sections:
+  1. What and why (3 lines).
+  2. Architecture diagram: regenerate `docs/architecture.png` from a Mermaid source in the repo, showing the common base vs the D1 layer as in the consignes figure.
+  3. How to run (one command).
+  4. Results table (generated).
+  5. How each subject challenge is solved (windowing, regime normalization, order and delay), with links to the evidence.
+  6. Drift and retraining demo.
+  7. Limitations, stated honestly: simulated data, schematic 3D engine, reference protocol differences.
+- `documentation/DEFENSE_NOTES.md`: about 15 likely questions with short answers, written **from this project's own code and results** (not from the TP PDF).
+- **Accept:** every number in the README and defense notes is traceable to a generated artifact.
+
+### F13. Optional bonus: one Wokwi ESP32 sensor through the public-broker bridge (Consignes section on Wokwi)
+- Only if everything above is done. One simulated ESP32 in Wokwi (free plan) publishes, say, an "engine bay temperature" demo value to `test.mosquitto.org` under a unique prefix (`ensah-tdia2-d1-<random>/…`). It sends **no sensitive data**.
+- A Mosquitto `connection` bridge imports that topic into the local broker, with an ACL-restricted bridge user. Node-RED validates it, and Grafana shows it on the Diagnostics dashboard, separate from the C-MAPSS data and never fed to the model.
+- **Accept:** the value appears in Grafana, and the bridge config is in the repo. Ask the user before creating any external account.
+
+### F — RAM budget check
+After F2, F6 and F8, rerun `docker stats --no-stream` during `scripts/demo.ps1` and confirm the total stays ≤ 10 GB on the 16 GB machine. Do not run a GPU LSTM training at the same time as the full demo unless the total still fits. If it doesn't, lower the Kafka heap, MLflow workers and Grafana plugins before dropping any feature.
+
+---
+
+## 6b. Requirement checklist (the agent fills in the last column)
+
+| Requirement | Source | Status before | Task | Evidence after |
+|---|---|---|---|---|
+| Simulated sensors / dataset replay | Consignes A1 | OK | — | |
+| Local Docker Compose, no paid cloud | Consignes A2 | OK | A8 pin images | |
+| Free tools only | Consignes A3 | OK | D1 self-hosted fonts, no CDN | |
+| Fits the machine (consignes: 8 GB minimum, 16 GB advised for Kafka; this machine: 16 GB) | Consignes A4 | Unverified | A8, F RAM check (≤ 10 GB) | |
+| One `docker-compose.yml` with Mosquitto, Node-RED, InfluxDB/Timescale, Grafana | Consignes | OK | — | |
+| Mosquitto with **TLS and ACL** | Consignes diagram | **Missing** | A4 | |
+| Node-RED: validation, rules, edge gateway | Consignes diagram | Partial (weak bounds) | A1 | |
+| Grafana: dashboards **and alerts** | Consignes diagram | Unreadable; alert has no destination | B | |
+| Full chain sensor → broker → processing → storage → visualisation | Consignes | OK | B6 demo data | |
+| Git repository | Consignes | OK, but much uncommitted work | §0.7 | |
+| Wokwi public-broker bridge | Consignes | N/A (Python replay used) | — | |
+| C-MAPSS replayed as an MQTT stream → Kafka KRaft | Subject 1 | OK | A3 optional | |
+| Compare 2 RUL models, versioned in MLflow | Subject 2 | Partial | A5, E | |
+| Serve the best model via FastAPI | Subject 3 | Served model ≠ registry champion | A5 | |
+| RUL of every engine in Grafana | Subject 3 | Exists, hard to read | B2 | |
+| Evidently drift → trigger retraining | Subject 4 | Not scheduled; decision not from Evidently; wrong family | A6 | |
+| FD001 RMSE vs a published reference | Subject objective | 1 reference, unverified protocol | A7 | |
+| Retraining demonstrated after simulated drift | Subject objective | Script exists, not live | A6 | |
+| Challenge: series windowing | Subject | OK | E3.5 | |
+| Challenge: normalization per operating regime | Subject | Code OK, not evidenced | E3.6 notebook | |
+| Challenge: message order and delay | Subject | Code OK, not demonstrable | A2 | |
+
+---
+
+## 7. Agent conventions
+- Python 3.11 runs in Docker; the local `.venv` is for training. Run `python -m pytest -q tests` after every workstream.
+- On Windows, set `NO_PROXY=localhost,127.0.0.1` before Python calls to localhost.
+- Mosquitto config files must be UTF-8 **without BOM**, with LF line endings.
+- Keep the old behaviour behind flags until its replacement passes its Accept check, then remove the dead code in a separate commit.
+- When an Accept check needs a human (a screenshot or a visual judgement), stop and ask the user with an exact checklist.
+- If anything in the repo (docs, comments, old roadmaps) cites the TP PDF as a requirement, do not follow it. Only the two sources at the top of this file are binding.
+
+## 8. Execution order
+1. §0.7 snapshot commit. Run the baseline tests and save the results.
+2. A8 hygiene, then A1 and A2 (quick wins: validation and the order/delay challenge).
+3. A5 (one champion in MLflow), then A4 (Mosquitto TLS + ACL).
+4. A6 (drift loop), then B1–B6 (Grafana, which needs A2 and A6 for its data).
+5. E1–E6 (LSTM). Long GPU runs can go in the background while you work on D.
+6. C + D (frontend). It needs `/api/model-card` (A5/E6), `/api/drift` (A6) and `/alerts` (B5).
+7. A7 comparison table, README, `Explanation.txt`, and §6b filled in with evidence.
+8. Workstream F in this order: F1 → F2 → F7 → F4 → F6 → F5 → F8 → F9 → F3 → F10 → F11 → F12. F1, F2 and F7 also feed the Grafana and frontend panels, so update B2 and D3 scene 8 when they land. Then A3 and F13 only if time remains, followed by the RAM budget check.

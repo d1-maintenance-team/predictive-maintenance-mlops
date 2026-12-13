@@ -6,6 +6,7 @@ import argparse
 import collections
 import json
 import os
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,7 @@ def build_influx_point(
         Point("engine_health")
         .tag("engine_id", str(engine_id))
         .tag("status", str(prediction["status"]))
+        .tag("model_version", str(prediction.get("model_version", "unknown")))
         .field("cycle", int(cycle))
         .field("predicted_rul", float(prediction["predicted_rul"]))
         .field("status_code", int(prediction["status_code"]))
@@ -111,6 +113,21 @@ def run_consumer(args: argparse.Namespace) -> None:
     recorder = LiveWindowRecorder(csv_path=args.live_csv, max_rows=args.live_max_rows)
     predict_url = f"{args.api_url.rstrip('/')}/predict"
 
+    # Store only acknowledged engine prefixes. A failed write leaves the previous
+    # prefix intact so Kafka redelivery can recompute the same endpoint.
+    state = sqlite3.connect(os.getenv("WINDOW_DB", "data/window_state.sqlite"))
+    state.execute("CREATE TABLE IF NOT EXISTS prefixes (namespace TEXT, engine INTEGER, "
+                  "rows TEXT NOT NULL, PRIMARY KEY(namespace, engine))")
+    namespace = json.dumps([args.topic, args.group_id])
+    for engine, encoded in state.execute("SELECT engine, rows FROM prefixes WHERE namespace=?", (namespace,)):
+        buffer.restore(engine, json.loads(encoded))
+
+    def checkpoint(engine):
+        with state:
+            state.execute("INSERT OR REPLACE INTO prefixes VALUES (?, ?, ?)",
+                          (namespace, engine, json.dumps(buffer.history(engine))))
+        consumer.commit()
+
     processed = 0
     try:
         for record in consumer:
@@ -131,7 +148,7 @@ def run_consumer(args: argparse.Namespace) -> None:
             recorder.append(flat)
 
             if not update.ready or update.window is None:
-                consumer.commit()
+                checkpoint(update.engine_id)
                 continue
 
             payload = {
@@ -149,14 +166,19 @@ def run_consumer(args: argparse.Namespace) -> None:
                     event_lag_s=update.event_lag_s,
                     is_padded=update.is_padded,
                 )
+                for counter in ("duplicates_ignored", "late_dropped", "out_of_order_fixed"):
+                    point.field(counter, buffer.stats[counter])
+                point.field("event_ts", float(msg.get("event_ts", record.timestamp / 1000)))
+                point.field("received_ts", time.time())
+                point.time(record.timestamp * 1_000_000 + record.offset % 1_000_000)
                 write_api.write(bucket=args.influx_bucket, org=args.influx_org, record=point)
                 # Commit Kafka offset ONLY after both FastAPI inference and InfluxDB write succeed!
-                consumer.commit()
+                checkpoint(update.engine_id)
                 processed += 1
             except Exception as exc:
                 # Do NOT commit offset -> message remains unconsumed for safe retry instead of silent loss
                 print(f"[PROCESSING ERROR - OFFSET UNCOMMITTED] Engine {update.engine_id} cycle {update.cycle}: {exc}")
-                continue
+                raise
 
             pad_tag = " [warmup-padded]" if update.is_padded else ""
             print(
@@ -170,6 +192,7 @@ def run_consumer(args: argparse.Namespace) -> None:
         print("\n[Consumer] Stopping gracefully...")
     finally:
         recorder.flush()
+        state.close()
         consumer.close()
         influx.close()
         print(f"[Consumer] Finished. Stats: {buffer.stats}")

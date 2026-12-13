@@ -67,7 +67,9 @@ def test_rolling_buffer_early_padding_ordering_and_consistent_late_drop() -> Non
     assert not u_dup.ready and u_dup.is_duplicate
 
 
-def test_mlflow_full_5fold_registration_and_fastapi_serving() -> None:
+def test_mlflow_full_5fold_registration_and_fastapi_serving(monkeypatch) -> None:
+    monkeypatch.setattr("api.main.MODEL_BACKEND", "lstm")
+    monkeypatch.setattr("api.main._bundle", None)
     ver = register_bundle_in_mlflow(
         artifact_dir="artifacts/lstm",
         tracking_uri="http://localhost:5000",

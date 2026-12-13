@@ -2,22 +2,571 @@
   "id": null,
   "uid": "d1-fd001-overview",
   "title": "D1 Predictive Maintenance — FD001",
-  "tags": ["predictive-maintenance", "fd001"],
+  "tags": [
+    "predictive-maintenance",
+    "fd001"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
-  "refresh": "10s",
-  "time": {"from": "now-6h", "to": "now"},
-  "templating": {"list": [
-    {"name":"engine_id","label":"Engine","type":"query","datasource":{"type":"influxdb","uid":"influxdb-fd001"},"query":"import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"engine-metrics\", tag: \"engine_id\")","refresh":1,"includeAll":true,"allValue":".*","multi":true,"current":{"selected":true,"text":"All","value":"$__all"},"options":[]}
-  ]},
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "engine_id",
+        "label": "Engine",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb-fd001"
+        },
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"engine-metrics\", tag: \"engine_id\")",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
+  },
   "panels": [
-    {"id":1,"type":"timeseries","title":"Predicted RUL by engine","gridPos":{"h":9,"w":16,"x":0,"y":0},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> group(columns: [\"engine_id\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"unit":"cycles","min":0},"overrides":[]},"options":{"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi"}}},
-    {"id":2,"type":"bargauge","title":"Current predicted RUL by engine","gridPos":{"h":9,"w":8,"x":16,"y":0},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> group(columns: [\"engine_id\"])\n  |> last()","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"unit":"cycles","min":0,"max":125,"thresholds":{"mode":"absolute","steps":[{"color":"red","value":0},{"color":"orange","value":25},{"color":"green","value":50}]}},"overrides":[]},"options":{"orientation":"horizontal","displayMode":"gradient","showUnfilled":true,"reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":false}}},
-    {"id":3,"type":"stat","title":"Latest engine health counts","gridPos":{"h":6,"w":8,"x":0,"y":9},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> group(columns: [\"engine_id\"])\n  |> last()\n  |> group(columns: [\"status\"])\n  |> count()","rawQuery":true,"resultFormat":"table"}],"options":{"reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":true},"orientation":"horizontal","textMode":"value_and_name","colorMode":"background","graphMode":"none","justifyMode":"auto"}},
-    {"id":4,"type":"timeseries","title":"Prediction latency (ms)","gridPos":{"h":6,"w":8,"x":8,"y":9},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"latency_ms\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"unit":"ms"},"overrides":[]},"options":{"legend":{"showLegend":false},"tooltip":{"mode":"single"}}},
-    {"id":5,"type":"timeseries","title":"Event lag (seconds)","gridPos":{"h":6,"w":8,"x":16,"y":9},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"event_lag_s\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"unit":"s"},"overrides":[]},"options":{"legend":{"showLegend":false},"tooltip":{"mode":"single"}}},
-    {"id":6,"type":"timeseries","title":"Sensor telemetry","gridPos":{"h":8,"w":16,"x":0,"y":15},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\")\n  |> filter(fn: (r) => contains(value: r._field, set: [\"s2\",\"s3\",\"s4\",\"s7\",\"s8\",\"s9\",\"s11\",\"s12\",\"s13\",\"s14\",\"s15\",\"s17\",\"s20\",\"s21\"]))\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"unit":"short"},"overrides":[]},"options":{"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi"}}},
-    {"id":7,"type":"timeseries","title":"Padded versus full-window predictions","gridPos":{"h":8,"w":8,"x":16,"y":15},"datasource":{"type":"influxdb","uid":"influxdb-fd001"},"targets":[{"refId":"A","query":"from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"is_padded\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)","rawQuery":true,"resultFormat":"time_series"}],"fieldConfig":{"defaults":{"min":0,"max":1,"unit":"short"},"overrides":[]},"options":{"legend":{"showLegend":true},"tooltip":{"mode":"multi"}}}
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Predicted RUL by engine",
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> group(columns: [\"engine_id\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cycles",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#aaaaaa",
+                "value": null
+              },
+              {
+                "color": "#333333",
+                "value": 25
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "lineWidth": 2,
+            "fillOpacity": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "Current predicted RUL by engine",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> group(columns: [\"engine_id\"])\n  |> sort(columns: [\"_time\"])\n  |> last()",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cycles",
+          "min": 0,
+          "max": 125,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 25
+              },
+              {
+                "color": "green",
+                "value": 50
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Latest engine health counts",
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> group(columns: [\"engine_id\"])\n  |> sort(columns: [\"_time\"])\n  |> last()\n  |> group(columns: [\"status\"])\n  |> count()",
+          "rawQuery": true,
+          "resultFormat": "table"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Prediction latency (ms)",
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 8,
+        "y": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"latency_ms\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Event lag (seconds)",
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 16,
+        "y": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"event_lag_s\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Sensor telemetry",
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 15
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\")\n  |> filter(fn: (r) => contains(value: r._field, set: [\"s2\",\"s3\",\"s4\",\"s7\",\"s8\",\"s9\",\"s11\",\"s12\",\"s13\",\"s14\",\"s15\",\"s17\",\"s20\",\"s21\"]))\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Padded versus full-window predictions",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 15
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"is_padded\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#434542"
+          },
+          "noValue": "Aucune donnée"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Parc · dernière estimation par moteur",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 16,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucune donnée",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#444645"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engine_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Voir le moteur",
+                    "url": "/d/d1-fd001-overview/fd001?var-engine_id=${__value.raw}&theme=light"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and (r._field == \"predicted_rul\" or r._field == \"cycle\"))\n\n  |> toFloat()\n  |> group(columns: [\"engine_id\"])\n  |> pivot(rowKey: [\"_time\",\"status\",\"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n  |> tail(n: 1)\n  |> group()\n  |> keep(columns: [\"engine_id\",\"_time\",\"status\",\"cycle\",\"predicted_rul\",\"model_version\"])\n  |> sort(columns: [\"predicted_rul\"])",
+          "rawQuery": true,
+          "resultFormat": "table"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Dernière réception · secondes écoulées",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 23,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucune donnée",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#444645"
+          },
+          "mappings": [
+            {
+              "type": "range",
+              "options": {
+                "from": 60,
+                "to": null,
+                "result": {
+                  "text": "Flux ancien"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"predicted_rul\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n\n  |> group(columns: [\"engine_id\"])\n  |> sort(columns: [\"_time\"])\n  |> last()\n  |> map(fn: (r) => ({r with _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Latence API · p95 en ms",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucune donnée",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#444645"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field == \"latency_ms\")\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n\n  |> group(columns: [\"engine_id\"])\n  |> aggregateWindow(every: 1m, fn: (column, tables=<-) => tables |> quantile(q: 0.95, column: column), createEmpty: false)",
+          "rawQuery": true,
+          "resultFormat": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Messages · doublons, retards, réordonnancements",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucune donnée",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#444645"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"engine-metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"engine_health\" and r._field =~ /^(duplicates_ignored|late_dropped|out_of_order_fixed)$/)\n  |> filter(fn: (r) => r.engine_id =~ /^${engine_id:regex}$/)\n\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n  |> last()\n  |> keep(columns: [\"_field\",\"_value\",\"_time\"])\n  |> group()",
+          "rawQuery": true,
+          "resultFormat": "table"
+        }
+      ]
+    }
   ],
-  "annotations":{"list":[]},"links":[]}
+  "annotations": {
+    "list": [
+      {
+        "name": "Dérive et réentraînement",
+        "enable": true,
+        "hide": false,
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb-fd001"
+        },
+        "iconColor": "#393b39",
+        "target": {
+          "query": "from(bucket: \"engine-metrics\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"maintenance_events\" and r._field == \"text\") |> rename(columns: {_value: \"text\"})"
+        }
+      }
+    ]
+  },
+  "links": [],
+  "style": "light"
+}
