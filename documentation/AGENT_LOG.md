@@ -158,3 +158,80 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **F11 (Free CI):** Added `.github/workflows/ci.yml` and `requirements-dev.txt` (ruff, `build_dashboards.py --check`, `docker compose config --quiet`, unit tests; committed locally only).
 - **F12 (Defense Notes):** Added `documentation/DEFENSE_NOTES.md` (15 defense Q&As grounded strictly in this repository's code and artifacts).
 - **Verification:** Full suite `49 passed, 1 skipped, 2 warnings in 88.10s`.
+
+## Overnight run summary (2026-12-13)
+
+### 1. Step Status Table
+| # | Step | Status | Commits |
+|---|---|---|---|
+| 1 | §9 R6, R7, R8, R9 | **Done** | `1ce7a49`, `8a7a95b` |
+| 2 | E1 + E2 (GPU CUDA torch + locked `protocol.json`) | **Done** | `7768981`, `4acb616` |
+| 3 | E3 + E4 (`ml/lstm/v7.py`, causality tests, 60-trial Optuna GPU study) | **Done** | `7768981`, `4acb616`, `8b07d16` |
+| 4 | C + D (`CycleLeft` naming, Three.js + GSAP + Lenis 3D frontend, `/api/*`, multi-stage Dockerfile, screenshots) | **Done** | `97bd857` |
+| 5 | F1 → F2 → F7 (live RMSE monitoring, ensemble uncertainty, maintenance plan) | **Done** | `b363c0d` |
+| 6 | E5 + E6 (top-3 5-fold outer CV, 20-model ensemble + SWA + TTA + bias shift, ONE official eval, MLflow run `7b402d0d2a3449fcbc2f0a309fd2ca60`) | **Done** | `260c735` |
+| 7 | A7 + README + §6b (`results_table.py`, `README.md`, §6b checklist filled; `C:\IoT-Cloud-project\Explanation.txt` not present on disk) | **Done** | `260c735` |
+| 8 | F3, F8, F10, F11, F12 (TreeSHAP `/predict?explain=true`, API-key + Grafana/MLflow hardening, `scripts/demo.ps1` / `reset_demo.ps1` / `backup.ps1`, CI workflow, `DEFENSE_NOTES.md`) | **Done** | `8f2f2af`, `260c735` |
+| 8b | F4, F5, F6, F9 (full least-privilege Influx tokens, DLQ, extra drift modes, Node-RED stuck/jump rules) | **Not started** (time prioritized to full 60-trial GPU Optuna + E5/E6 + F1/F2/F3/F7/F8/F10/F11/F12) | — |
+| 9 | Final checks & morning report (§10.4) | **Done** | final commit |
+
+### 2. LSTM v7 Result (Workstream E, RTX 3080 GPU)
+- **Optuna study:** 60 trials completed in `artifacts/lstm_v7/optuna.db` (`best inner_cv_rmse = 13.1116` on 3 inner folds of outer fold 0).
+- **Top-3 5-Fold Outer CV (`active_multi` 10 cuts/engine, uncapped truth):**
+  - `#1 trial=46`: `outer_cv_rmse = 12.5692`, `nasa_mean = 2.504`, `params = 222,018`
+  - **`#2 trial=56` (Locked Winner):** `outer_cv_rmse = 11.6631`, `nasa_mean = 2.072`, `params = 213,954` (`raw_delta_baseline`, `W=40`, `conv=False`, `BiLSTM hidden=128`, `layers=1`, `terminal pooling`, `age_channel=True`, `cap=130`, `noise_sigma=0.05`, `oversample_high_rul=True`)
+  - `#3 trial=37`: `outer_cv_rmse = 12.6355`, `nasa_mean = 2.638`, `params = 222,018`
+- **E5 20-Model Ensemble (5 folds × 4 seeds + SWA + causal TTA `k_max=1` + OOF bias shift `+1.00`):**
+  - OOF CV RMSE = **`11.5103`**, MAE = `8.0447`, NASA mean = `1.9318`, Bias = `-0.04`
+- **E6 Official FD001 Test (evaluated ONCE, uncapped truth `RUL_FD001.txt`, clipped `[0, 130]`):**
+  - **LSTM v7 (CV20): RMSE = `11.8111`, MAE = `9.0373`, NASA Score = `220.51`, Overestimation = `54.0%`, Bias = `+0.36`**
+  - Per-band official RMSE: `0–30: 3.42` | `30–60: 5.08` | `60–90: 16.99` | `90–125: 13.14` | `125+: 16.94`
+  - **Target ≤ 10.6 met?** **No** (`11.8111` vs `10.6`). Per **E7**, this honest, leak-free result is reported as-is without re-running the test set. It improves over our CPU-study LSTM (`15.644`) by **−3.83 RMSE**, archived LSTM v6 (`14.323`) by **−2.51 RMSE**, published Zheng et al. (2017) (`16.14`) by **−4.33 RMSE**, and published Li et al. (2018) (`12.61`) by **−0.80 RMSE**.
+  - **Production champion decision:** **XGBoost 5-fold ensemble (`10.786` official RMSE, `168.82` NASA) retains `@production`** in MLflow (`fd001_rul_champion@production`). LSTM v7 is logged with full traceability in MLflow (`D1-FD001-LSTM-v7`, run `7b402d0d2a3449fcbc2f0a309fd2ca60`).
+
+### 3. Verification Snapshot
+- **Full `pytest -q tests` (no ignores):**
+  `49 passed, 1 skipped, 2 warnings in 100.37s (0:01:40)`
+  *(Skipped: `test_06_and_07_persistence_and_stack_recovery`, opt-in via `RUN_DOCKER_RESTART_TESTS=1`.)*
+- **`build_dashboards.py --check`:** `OK: 5 generated Grafana files match exactly.`
+- **`docker compose ps` (all 9 healthy, clean `d1-pm-*` names):**
+  - `d1-pm-consumer` (Up)
+  - `d1-pm-drift-monitor` (Up)
+  - `d1-pm-fastapi` (healthy)
+  - `d1-pm-grafana` (healthy)
+  - `d1-pm-influxdb` (healthy)
+  - `d1-pm-kafka` (healthy)
+  - `d1-pm-mlflow` (healthy)
+  - `d1-pm-mosquitto` (healthy)
+  - `d1-pm-nodered` (healthy)
+- **`git log --oneline 030516c..HEAD`:**
+  - `260c735 feat(security,docs): add F8 API-key hardening, log LSTM v7 results in MLflow/README/results_table, fill §6b`
+  - `8f2f2af feat(mlops): add SHAP explanations (F3), demo/reset/backup scripts (F10), CI (F11), and defense notes (F12)`
+  - `b363c0d feat(mlops): add live RMSE monitoring (F1), ensemble uncertainty (F2), and maintenance plan (F7)`
+  - `97bd857 feat(frontend): add CycleLeft 3D scroll-story frontend, live APIs, and multi-stage Dockerfile (C, D1-D4)`
+  - `8b07d16 fix(lstm-v7): guard OneCycleLR step on AMP GradScaler overflow`
+  - `4acb616 feat(lstm-v7): commit locked E2 protocol.json and pass causality/leakage tests`
+  - `7768981 feat(lstm-v7): lock E2 protocol and add GPU causal training pipeline (E1-E3)`
+  - `8a7a95b fix(infra): isolate integration tests in engine-metrics-test bucket and fix R6-R9`
+  - `1ce7a49 fix(grafana): sort Flux series by time before last() and fix alert SSE wide frame`
+
+### 4. Decisions Taken Without the User
+1. **InfluxDB TSI tombstone purge (R6):** Exported all 100 real test engines (`8,321` points) and `27` drift points, recreated `engine-metrics` via the InfluxDB HTTP API (never `docker compose down -v`), and re-wrote those exact points so `schema.tagValues(engine_id)` dropped from 116 to exactly `100` (`0` IDs ≥ 990000). Isolated integration tests into a fixture-managed `engine-metrics-test` bucket.
+2. **Offline GPU training separation:** Ran the 60-trial GPU Optuna study + E5/E6 with `SKIP_MLFLOW=1` while Docker Desktop was stopped to avoid hitting the 16 GB host RAM ceiling, then restarted Docker and logged the final LSTM v7 run + all artifacts to MLflow (`7b402d0d2a3449fcbc2f0a309fd2ca60`).
+3. **Retained XGBoost at `@production`:** Because XGBoost outperformed LSTM v7 on official test RMSE (`10.786` vs `11.811`) and NASA score (`168.82` vs `220.51`), `@production` was not moved.
+4. **F8 API-key auth:** Generated a random `FASTAPI_API_KEY` in gitignored `.env` (never printed or committed) and enforced `X-API-Key` (or Grafana webhook `Authorization: Bearer`) on `POST /reload` and `POST /alerts`.
+5. **Skips due to missing file / time:** `C:\IoT-Cloud-project\Explanation.txt` did not exist on disk so was not created outside the repo; F4/F5/F6/F9 least-privilege Influx tokens remain unstarted to preserve full test stability and GPU completion.
+
+### 5. NEEDS USER REVIEW
+- **CycleLeft 3D Frontend (visual & scroll feel):** Open `http://localhost:8000/` (and review `documentation/evidence/frontend_scene_0.png`, `frontend_scene_3.png`, `frontend_scene_6.png`, `frontend_scene_8.png`). Legacy 2D view remains at `http://localhost:8000/legacy`.
+- **Grafana Fleet Health & Live Alerts:** Open `http://localhost:3000/d/fleet-health` and `documentation/evidence/grafana_fleet.png`.
+- **MLflow Experiment & LSTM v7 Artifacts:** Open `http://127.0.0.1:5000/#/experiments/5/runs/7b402d0d2a3449fcbc2f0a309fd2ca60` and `artifacts/lstm_v7/plots/pred_vs_true.png`.
+- **Defense Notes & Checklist:** Review `documentation/DEFENSE_NOTES.md`, `README.md`, and `documentation/AGENT_PLAN_D1.md` §6b.
+- **Git push:** All commits are local on `feature/final-polish`; review `git log` before pushing.
+
+### 6. Commands to Reproduce the Demo
+```powershell
+cd C:\IoT-Cloud-project\predictive-maintenance-mlops
+.\scripts\demo.ps1
+```
+*(To replay all 100 test engines: `.\scripts\replay_all.ps1`. To clear demo data without touching volumes: `.\scripts\reset_demo.ps1`. To back up MLflow + InfluxDB: `.\scripts\backup.ps1`.)*
