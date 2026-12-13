@@ -144,7 +144,23 @@ def replay(args):
     training = load_cmapss(args.train)
     test = load_cmapss(args.input)
     offsets = make_sensor_offsets(training, args.drift_sigma) if args.drift else {}
-    raw_messages = [make_message(row, offsets=offsets, dataset=args.dataset) for row in selected_rows(test, args.engines)]
+    stds = training[USEFUL_SENSORS].std(ddof=0).to_dict()
+    raw_messages = [make_message(row, offsets=(offsets if args.drift_mode == "offset" else None), dataset=args.dataset) for row in selected_rows(test, args.engines)]
+    if args.drift and args.drift_mode != "offset" and raw_messages:
+        rng_d = np.random.default_rng(args.seed)
+        n_msg = len(raw_messages)
+        first_vals = {s: raw_messages[0]["sensors"][s] for s in DRIFT_SENSORS}
+        for idx, m in enumerate(raw_messages):
+            if args.drift_mode == "gradual":
+                frac = idx / max(1, n_msg - 1)
+                for s in DRIFT_SENSORS:
+                    m["sensors"][s] = float(m["sensors"][s] + frac * args.drift_sigma * stds[s])
+            elif args.drift_mode == "noise":
+                for s in DRIFT_SENSORS:
+                    m["sensors"][s] = float(m["sensors"][s] + rng_d.normal(0.0, args.drift_sigma * stds[s]))
+            elif args.drift_mode == "stuck":
+                for s in DRIFT_SENSORS:
+                    m["sensors"][s] = float(first_vals[s])
     events, inj_stats = apply_fault_injections(
         raw_messages,
         seed=args.seed,
@@ -204,7 +220,8 @@ def parse_args():
     parser.add_argument("--password", default=os.getenv("MQTT_REPLAY_PASS", ""))
     parser.add_argument("--rate", type=float, default=1.0, help="Messages per second")
     parser.add_argument("--engines", default="all", help="all or comma-separated engine IDs")
-    parser.add_argument("--drift", action="store_true", help="Add +2.5 training standard deviations to five sensors")
+    parser.add_argument("--drift", action="store_true", help="Inject simulated sensor drift into five sensors")
+    parser.add_argument("--drift-mode", choices=["offset", "gradual", "noise", "stuck"], default="offset", help="Drift pattern (F5)")
     parser.add_argument("--drift-sigma", type=float, default=2.5)
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed for fault injection")
     parser.add_argument("--shuffle-window", type=int, default=0, help="Permute messages within blocks of K")

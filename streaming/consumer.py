@@ -15,7 +15,7 @@ import pandas as pd
 import requests
 from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
-from kafka import KafkaConsumer
+from kafka import KafkaConsumer, KafkaProducer
 
 from ml.common.labels import USEFUL_SENSORS
 from streaming.windowing import EngineRollingBuffer
@@ -136,8 +136,21 @@ def run_consumer(args: argparse.Namespace) -> None:
         group_id=args.group_id,
         auto_offset_reset=args.offset_reset,
         enable_auto_commit=False,
-        value_deserializer=lambda v: json.loads(v.decode("utf-8")),
     )
+    dlq_topic = os.getenv("KAFKA_DLQ_TOPIC", f"{args.topic}-dlq")
+    dlq_producer = KafkaProducer(bootstrap_servers=args.kafka_bootstrap, acks="all")
+
+    def _send_to_dlq(raw_value: bytes | None, reason: str, key: bytes | None = None) -> None:
+        try:
+            dlq_producer.send(
+                dlq_topic,
+                key=key,
+                value=raw_value or b"",
+                headers=[("error", reason.encode("utf-8"))],
+            ).get(timeout=5)
+            print(f"[DLQ] Routed malformed message to {dlq_topic}: {reason}")
+        except Exception as exc:
+            print(f"[DLQ ERROR] Failed to publish to {dlq_topic}: {exc}")
 
     influx = InfluxDBClient(url=args.influx_url, token=args.influx_token, org=args.influx_org)
     write_api = influx.write_api(write_options=SYNCHRONOUS)
@@ -205,7 +218,13 @@ def run_consumer(args: argparse.Namespace) -> None:
             touched: set[tuple[str, int]] = set()
             ready_groups: dict[tuple[str, int], list[tuple[Any, Any, dict[str, Any]]]] = collections.defaultdict(list)
             for record in records:
-                msg = record.value
+                try:
+                    msg = json.loads(record.value.decode("utf-8")) if isinstance(record.value, (bytes, bytearray)) else record.value
+                    if not isinstance(msg, dict) or "engine_id" not in msg or "cycle" not in msg or not isinstance(msg.get("sensors"), dict):
+                        raise ValueError("Missing required fields (engine_id, cycle, sensors)")
+                except Exception as exc:
+                    _send_to_dlq(record.value if isinstance(record.value, (bytes, bytearray)) else str(record.value).encode("utf-8"), str(exc), key=record.key)
+                    continue
                 ds = str(msg.get("dataset", "test"))
                 buf = get_buffer(ds)
                 update = buf.add(msg)

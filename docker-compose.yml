@@ -97,7 +97,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
-      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      INFLUX_TOKEN: "${INFLUX_READ_TOKEN:-${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}}"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -150,7 +150,7 @@ services:
       INFLUX_URL: http://influxdb:8086
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
-      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      INFLUX_TOKEN: "${INFLUX_READ_TOKEN:-${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}}"
     volumes:
       - ./artifacts:/app/artifacts
       - ./models:/app/models:ro
@@ -208,7 +208,7 @@ services:
       INFLUX_URL: http://influxdb:8086
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
-      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      INFLUX_TOKEN: "${INFLUX_WRITE_TOKEN:-${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}}"
       LATE_HORIZON: "${LATE_HORIZON:-400}"
     volumes:
       - ./data:/app/data
@@ -233,9 +233,10 @@ services:
       INFLUX_URL: http://influxdb:8086
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
-      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      INFLUX_TOKEN: "${INFLUX_WRITE_TOKEN:-${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}}"
       MLFLOW_TRACKING_URI: http://mlflow:5000
       FASTAPI_URL: http://fastapi:8000
+      FASTAPI_API_KEY: "${FASTAPI_API_KEY:-}"
     volumes:
       - ./data:/app/data
       - ./artifacts:/app/artifacts
