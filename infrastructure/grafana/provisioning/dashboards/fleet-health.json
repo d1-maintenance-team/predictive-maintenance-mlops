@@ -115,14 +115,14 @@
       "title": "ARGUS-X — Santé de la flotte",
       "description": "Légende des seuils RUL, plafond 130 et localisation des alertes.",
       "gridPos": {
-        "h": 4,
+        "h": 5,
         "w": 24,
         "x": 0,
         "y": 0
       },
       "options": {
         "mode": "markdown",
-        "content": "**ARGUS-X** — *See Everything. Anticipate Failure.* · **Vert** = sain (>= 50 cycles) · **Orange** = surveiller (20–50) · **Rouge** = critique (< 20). Plafond RUL = 130 cycles · RMSE officielle (dernier cycle) : **10.79 cycles**. **Où voir les alertes ?** 1) panneau *Alertes actives* ci-dessous · 2) *Grafana › Alerting* (`/alerting/list`) · 3) Webhook FastAPI `/alerts`."
+        "content": "**ARGUS-X** — *See Everything. Anticipate Failure.*\n\n- **Seuils RUL :** Critique `< 20` cycles · À surveiller `20–50` cycles · Sain `≥ 50` cycles\n- **Plafond RUL :** `130` cycles (= moteur sain) · **RMSE officielle (dernier cycle) :** `10.79` cycles\n- **Où voir les alertes ?** File de maintenance ci-dessous · *Grafana › Alerting* (`/alerting/list`) · Webhook FastAPI `/alerts`"
       }
     },
     {
@@ -134,7 +134,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -187,7 +187,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -250,7 +250,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -317,7 +317,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -420,7 +420,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -481,7 +481,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 4
+        "y": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -534,6 +534,175 @@
       }
     },
     {
+      "id": 8,
+      "type": "table",
+      "title": "File de maintenance",
+      "description": "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire.",
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> filter(fn: (r) => r.predicted_rul < 50.0) |> sort(columns: [\"predicted_rul\"]) |> map(fn: (r) => ({_one: 1, Moteur: r.engine_id, \"RUL prédite\": r.predicted_rul, Intervalle: string(v: int(v: math.round(x: r.rul_low))) + \"–\" + string(v: int(v: math.round(x: r.rul_high))) + \" c.\", \"Cycle actuel\": r.cycle, État: r.status, \"Action recommandée\": if r.predicted_rul < 20.0 then \"inspect now\" else \"plan within \" + string(v: int(v: math.round(x: r.predicted_rul))) + \" cycles\", \"Alerte depuis\": r._time})) |> cumulativeSum(columns: [\"_one\"]) |> rename(columns: {_one: \"Priorité\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "En attente de données — lancez le replay"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Priorité"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Moteur"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Voir trajectoire moteur ${__value.raw}",
+                    "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RUL prédite"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "cycles"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 20
+                    },
+                    {
+                      "color": "green",
+                      "value": 50
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "État"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "CRITICAL": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "WARNING": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "NORMAL": {
+                        "color": "green",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Alerte depuis"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Priorité",
+            "desc": false
+          }
+        ],
+        "footer": {
+          "enablePagination": false
+        }
+      }
+    },
+    {
       "id": 6,
       "type": "xychart",
       "title": "RUL prédite vs réelle selon le cycle",
@@ -542,7 +711,7 @@
         "h": 10,
         "w": 14,
         "x": 0,
-        "y": 8
+        "y": 23
       },
       "datasource": {
         "type": "influxdb",
@@ -631,7 +800,7 @@
         "h": 10,
         "w": 10,
         "x": 14,
-        "y": 8
+        "y": 23
       },
       "datasource": {
         "type": "influxdb",
@@ -684,172 +853,6 @@
           "values": true
         },
         "showUnfilled": true
-      }
-    },
-    {
-      "id": 8,
-      "type": "table",
-      "title": "File de maintenance",
-      "description": "Moteurs triés par RUL croissante (plafond 130 = sain). Cliquer sur un engine_id pour isoler sa trajectoire.",
-      "gridPos": {
-        "h": 9,
-        "w": 16,
-        "x": 0,
-        "y": 18
-      },
-      "datasource": {
-        "type": "influxdb",
-        "uid": "influxdb-fd001"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "influxdb-fd001"
-          },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"rul_low\", \"rul_high\", \"status\", \"model_version\"]) |> sort(columns: [\"predicted_rul\"])",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "En attente de données — lancez le replay"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "predicted_rul"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "cycles"
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "red",
-                      "value": null
-                    },
-                    {
-                      "color": "orange",
-                      "value": 20
-                    },
-                    {
-                      "color": "green",
-                      "value": 50
-                    }
-                  ]
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "status"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "CRITICAL": {
-                        "color": "red",
-                        "index": 0
-                      },
-                      "WARNING": {
-                        "color": "orange",
-                        "index": 1
-                      },
-                      "NORMAL": {
-                        "color": "green",
-                        "index": 2
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "engine_id"
-            },
-            "properties": [
-              {
-                "id": "links",
-                "value": [
-                  {
-                    "title": "Voir trajectoire moteur ${__value.raw}",
-                    "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "sortBy": [
-          {
-            "displayName": "predicted_rul",
-            "desc": false
-          }
-        ],
-        "footer": {
-          "enablePagination": true
-        }
-      }
-    },
-    {
-      "id": 10,
-      "type": "alertlist",
-      "title": "Alertes actives",
-      "description": "Alertes Grafana actuellement actives (Firing / Pending), groupées par moteur.",
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 16,
-        "y": 18
-      },
-      "options": {
-        "alertInstanceLabelFilter": "",
-        "alertName": "",
-        "dashboardAlerts": false,
-        "groupBy": [
-          "engine_id"
-        ],
-        "groupMode": "default",
-        "maxItems": 20,
-        "sortOrder": 1,
-        "stateFilter": {
-          "error": true,
-          "firing": true,
-          "noData": false,
-          "normal": false,
-          "pending": true
-        },
-        "viewMode": "list"
       }
     }
   ]

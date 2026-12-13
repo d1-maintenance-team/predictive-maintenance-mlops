@@ -114,10 +114,39 @@ def table(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, des
     }
 
 
-def alertlist(pid: int, title: str, pos: dict, desc: str) -> dict:
+def maintenance_table(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, desc: str) -> dict:
+    overrides = [
+        {"matcher": {"id": "byName", "options": "Priorité"}, "properties": [{"id": "custom.width", "value": 85}]},
+        {
+            "matcher": {"id": "byName", "options": "Moteur"},
+            "properties": [
+                {"id": "custom.width", "value": 95},
+                {"id": "links", "value": [{"title": "Voir trajectoire moteur ${__value.raw}", "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"}]},
+            ],
+        },
+        {
+            "matcher": {"id": "byName", "options": "RUL prédite"},
+            "properties": [
+                {"id": "unit", "value": "cycles"},
+                {"id": "decimals", "value": 1},
+                {"id": "thresholds", "value": _rul_thresh(crit, warn)},
+                {"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}},
+            ],
+        },
+        {
+            "matcher": {"id": "byName", "options": "État"},
+            "properties": [
+                {"id": "mappings", "value": [{"type": "value", "options": {"CRITICAL": {"color": "red", "index": 0}, "WARNING": {"color": "orange", "index": 1}, "NORMAL": {"color": "green", "index": 2}}}]},
+                {"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}},
+            ],
+        },
+        {"matcher": {"id": "byName", "options": "Alerte depuis"}, "properties": [{"id": "unit", "value": "dateTimeFromNow"}]},
+    ]
     return {
-        "id": pid, "type": "alertlist", "title": title, "description": desc, "gridPos": pos,
-        "options": {"alertInstanceLabelFilter": "", "alertName": "", "dashboardAlerts": False, "groupBy": ["engine_id"], "groupMode": "default", "maxItems": 20, "sortOrder": 1, "stateFilter": {"error": True, "firing": True, "noData": False, "normal": False, "pending": True}, "viewMode": "list"},
+        "id": pid, "type": "table", "title": title, "description": desc, "gridPos": pos,
+        "datasource": DS_REF, "targets": _flux(query),
+        "fieldConfig": {"defaults": {"noValue": NO_VALUE}, "overrides": overrides},
+        "options": {"sortBy": [{"displayName": "Priorité", "desc": False}], "footer": {"enablePagination": False}},
     }
 
 
@@ -151,7 +180,27 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     q_rmse_last = f'import "math"\nfrom(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "sq_error") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> mean() |> map(fn: (r) => ({{r with _value: math.sqrt(x: r._value)}}))'
     q_xy = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "true_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["cycle"]) |> keep(columns: ["engine_id", "cycle", "predicted_rul", "true_rul", "rul_low", "rul_high"])'
     q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> sort(columns: ["_value"]) |> limit(n: 20) |> map(fn: (r) => ({{Moteur: "Moteur " + r.engine_id, _value: r._value}}))'
-    q_tbl = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") |> group() |> keep(columns: ["engine_id", "cycle", "predicted_rul", "rul_low", "rul_high", "status", "model_version"]) |> sort(columns: ["predicted_rul"])'
+    q_tbl = (
+        f'import "math"\n'
+        f'from(bucket: "{BUCKET}") |> range(start: 0) '
+        f'|> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) '
+        f'|> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") '
+        f'|> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") '
+        f'|> group() |> filter(fn: (r) => r.predicted_rul < {warn}.0) '
+        f'|> sort(columns: ["predicted_rul"]) '
+        f'|> map(fn: (r) => ({{'
+        f'_one: 1, '
+        f'Moteur: r.engine_id, '
+        f'"RUL prédite": r.predicted_rul, '
+        f'Intervalle: string(v: int(v: math.round(x: r.rul_low))) + "–" + string(v: int(v: math.round(x: r.rul_high))) + " c.", '
+        f'"Cycle actuel": r.cycle, '
+        f'État: r.status, '
+        f'"Action recommandée": if r.predicted_rul < {crit}.0 then "inspect now" else "plan within " + string(v: int(v: math.round(x: r.predicted_rul))) + " cycles", '
+        f'"Alerte depuis": r._time'
+        f'}})) '
+        f'|> cumulativeSum(columns: ["_one"]) '
+        f'|> rename(columns: {{_one: "Priorité"}})'
+    )
 
     drift_mappings = [
         {"type": "value", "options": {"0": {"text": "0 / 14 — Stable", "color": "green", "index": 0}}},
@@ -159,22 +208,22 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
         {"type": "range", "options": {"from": 5, "to": 14, "result": {"text": "Dérive détectée", "color": "red", "index": 2}}},
     ]
     banner = (
-        f"**{PROJECT_NAME}** — *{PROJECT_SLOGAN}* · **Vert** = sain (>= {warn} cycles) · **Orange** = surveiller ({crit}–{warn}) · **Rouge** = critique (< {crit}). "
-        f"Plafond RUL = {RUL_CAP} cycles · RMSE officielle (dernier cycle) : **10.79 cycles**. "
-        f"**Où voir les alertes ?** 1) panneau *Alertes actives* ci-dessous · 2) *Grafana › Alerting* (`/alerting/list`) · 3) Webhook FastAPI `/alerts`."
+        f"**{PROJECT_NAME}** — *{PROJECT_SLOGAN}*\n\n"
+        f"- **Seuils RUL :** Critique `< {crit}` cycles · À surveiller `{crit}–{warn}` cycles · Sain `≥ {warn}` cycles\n"
+        f"- **Plafond RUL :** `{RUL_CAP}` cycles (= moteur sain) · **RMSE officielle (dernier cycle) :** `10.79` cycles\n"
+        f"- **Où voir les alertes ?** File de maintenance ci-dessous · *Grafana › Alerting* (`/alerting/list`) · Webhook FastAPI `/alerts`"
     )
     panels = [
-        text(1, f"{PROJECT_NAME} — Santé de la flotte", banner, {"h": 4, "w": 24, "x": 0, "y": 0}, "Légende des seuils RUL, plafond 130 et localisation des alertes."),
-        stat(2, "Flotte", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 0, "y": 4}, "Nombre total de moteurs distincts ayant au moins une prédiction."),
-        stat(3, "Critiques", q_crit, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "red", "value": 1}]}, {"h": 4, "w": 4, "x": 4, "y": 4}, f"Moteurs dont la RUL prédite est inférieure à {crit} cycles. Cliquer pour ouvrir la vue dédiée.", color_mode="background", links=[{"title": "Voir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
-        stat(4, "RUL min", q_low, "cycles", _rul_thresh(crit, warn), {"h": 4, "w": 4, "x": 8, "y": 4}, "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.", links=[{"title": "Ouvrir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
-        stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 4, "x": 12, "y": 4}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}]),
-        stat(9, "RMSE direct (cap 130)", q_rmse, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 4, "x": 16, "y": 4}, "RMSE direct (tous cycles, vérité plafonnée à 130 cycles, cohérente avec le plafond du modèle)."),
-        stat(11, "RMSE dernier cycle", q_rmse_last, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 13}, {"color": "red", "value": 16}]}, {"h": 4, "w": 4, "x": 20, "y": 4}, "RMSE sur le dernier cycle rejoué de chaque moteur (protocole officiel FD001 = 10.79 cycles)."),
-        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 8}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
-        bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 8}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
-        table(8, "File de maintenance", q_tbl, crit, warn, {"h": 9, "w": 16, "x": 0, "y": 18}, "Moteurs triés par RUL croissante (plafond 130 = sain). Cliquer sur un engine_id pour isoler sa trajectoire."),
-        alertlist(10, "Alertes actives", {"h": 9, "w": 8, "x": 16, "y": 18}, "Alertes Grafana actuellement actives (Firing / Pending), groupées par moteur."),
+        text(1, f"{PROJECT_NAME} — Santé de la flotte", banner, {"h": 5, "w": 24, "x": 0, "y": 0}, "Légende des seuils RUL, plafond 130 et localisation des alertes."),
+        stat(2, "Flotte", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 0, "y": 5}, "Nombre total de moteurs distincts ayant au moins une prédiction."),
+        stat(3, "Critiques", q_crit, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "red", "value": 1}]}, {"h": 4, "w": 4, "x": 4, "y": 5}, f"Moteurs dont la RUL prédite est inférieure à {crit} cycles. Cliquer pour ouvrir la vue dédiée.", color_mode="background", links=[{"title": "Voir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
+        stat(4, "RUL min", q_low, "cycles", _rul_thresh(crit, warn), {"h": 4, "w": 4, "x": 8, "y": 5}, "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.", links=[{"title": "Ouvrir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
+        stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 4, "x": 12, "y": 5}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}]),
+        stat(9, "RMSE direct (cap 130)", q_rmse, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 4, "x": 16, "y": 5}, "RMSE direct (tous cycles, vérité plafonnée à 130 cycles, cohérente avec le plafond du modèle)."),
+        stat(11, "RMSE dernier cycle", q_rmse_last, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 13}, {"color": "red", "value": 16}]}, {"h": 4, "w": 4, "x": 20, "y": 5}, "RMSE sur le dernier cycle rejoué de chaque moteur (protocole officiel FD001 = 10.79 cycles)."),
+        maintenance_table(8, "File de maintenance", q_tbl, crit, warn, {"h": 14, "w": 24, "x": 0, "y": 9}, "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire."),
+        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 23}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
+        bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 23}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
     ]
     return {
         "uid": "fleet-health", "title": f"{PROJECT_NAME} — Santé de la flotte", "description": HEADER_NOTE,
