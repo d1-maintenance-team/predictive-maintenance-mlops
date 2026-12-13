@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARGUS-X — loader preview</title>
+<style>
+  :root{
+    --ivory:#FFF7F2; --peach:#FFE3D6; --blush:#FFC6B8; --red:#E3515B; --wine:#8B2E3D; --navy:#2F4A72;
+    --ease-out:cubic-bezier(.16,1,.3,1); --ease-io:cubic-bezier(.76,0,.24,1);
+    --ui:"Archivo",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  }
+  *{box-sizing:border-box} html,body{margin:0;height:100%}
+  body{font-family:var(--ui);color:var(--navy);
+       background:linear-gradient(180deg,var(--peach) 0%,var(--ivory) 55%,#EEF0F6 100%)}
+
+  /* ---------- placeholder main page (scene 0) ---------- */
+  .page{min-height:100%;display:grid;place-items:center;text-align:center;padding:40px}
+  .page h1{font-size:clamp(40px,7vw,96px);line-height:.95;margin:0;letter-spacing:-.02em}
+  .page p{color:var(--wine);margin:18px 0 28px}
+  .page button{font:600 14px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--ivory);
+       background:var(--navy);border:0;padding:12px 20px;cursor:pointer}
+
+  /* ---------- loader ---------- */
+  .loader{position:fixed;inset:0;z-index:50;color:var(--navy)}
+  .lid{position:absolute;left:0;right:0;height:50.2%;
+       background:linear-gradient(180deg,var(--peach),var(--ivory));transition:transform 1s var(--ease-io)}
+  .lid--top{top:0;border-bottom:1px solid rgba(47,74,114,.25)}
+  .lid--bot{bottom:0;border-top:1px solid rgba(47,74,114,.25);
+            background:linear-gradient(0deg,#EEF0F6,var(--ivory))}
+  .loader.is-open .lid--top{transform:translateY(-101%)}
+  .loader.is-open .lid--bot{transform:translateY(101%)}
+  .loader.is-open .stage,.loader.is-open .meta{opacity:0;transition:opacity .35s ease}
+  .loader.is-gone{display:none}
+
+  .meta{position:absolute;inset:0;font:500 11px var(--ui);letter-spacing:.2em;text-transform:uppercase;
+        color:rgba(47,74,114,.7);pointer-events:none}
+  .meta p{position:absolute;margin:0}
+  .tl{top:36px;left:44px}.tr{top:36px;right:44px;text-align:right}.br{bottom:36px;right:44px;text-align:right}
+  .legend{position:absolute;bottom:36px;left:44px;margin:0;padding:0;list-style:none;display:grid;gap:8px}
+  .legend li{display:flex;align-items:center;gap:10px}
+  .legend i{width:22px;height:2px;display:inline-block}
+
+  .stage{position:absolute;left:50%;top:50%;translate:-50% -56%;display:grid;justify-items:center;gap:22px}
+  .mark{width:min(260px,52vw);height:auto;overflow:visible}
+
+  /* draw the A */
+  .a-leg{stroke-dasharray:420;stroke-dashoffset:420;animation:draw 1s var(--ease-out) .1s forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  /* brackets lock on */
+  .brackets{transform-box:view-box;transform-origin:120px 120px;opacity:0;transform:scale(1.25);
+            animation:lock .7s var(--ease-out) .5s forwards}
+  @keyframes lock{to{opacity:1;transform:scale(1)}}
+  /* eye opens */
+  .eye{transform-box:view-box;transform-origin:120px 150px;transform:scaleY(0);animation:open .6s var(--ease-out) .75s forwards}
+  @keyframes open{to{transform:scaleY(1)}}
+  .eye.blink{animation:blink .28s ease-in-out}
+  @keyframes blink{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.06)}}
+  /* trajectory */
+  .path{stroke-dasharray:240;stroke-dashoffset:240;animation:draw .9s var(--ease-out) 1.1s forwards}
+  .path-dot{opacity:0;animation:fade .3s ease 1.85s forwards}
+  @keyframes fade{to{opacity:1}}
+  .fan{transform-box:view-box;transform-origin:120px 150px}
+  .pupil{transform-box:view-box;transform-origin:120px 150px;transition:transform .35s var(--ease-out)}
+  .pupil.dilate{transform:scale(1.5)}
+
+  .word{font:800 clamp(38px,6vw,64px)/1 var(--ui);letter-spacing:.06em;margin:0;display:flex}
+  .word span{display:inline-block;opacity:0;transform:translateY(14px);
+             animation:rise .6s var(--ease-out) forwards}
+  @keyframes rise{to{opacity:1;transform:none}}
+  .word .x{color:var(--red)} .word .dash{color:var(--wine)}
+  .slogan{margin:-8px 0 0;font:600 13px var(--ui);letter-spacing:.32em;text-transform:uppercase;color:var(--wine);
+          opacity:0;animation:fade .8s ease 1.9s forwards}
+  .meter{width:240px;height:1px;background:rgba(47,74,114,.2)}
+  .meter span{display:block;height:100%;background:var(--navy);transform-origin:left;transform:scaleX(0);
+              transition:transform .24s var(--ease-out)}
+  .status{margin:0;font:500 11px var(--ui);letter-spacing:.2em;text-transform:uppercase;color:rgba(47,74,114,.75);
+          font-variant-numeric:tabular-nums}
+  .skip{position:absolute;bottom:30px;right:44px;font:600 11px var(--ui);letter-spacing:.2em;text-transform:uppercase;
+        color:var(--navy);background:none;border:1px solid rgba(47,74,114,.35);padding:8px 12px;cursor:pointer}
+  .skip:focus-visible,.page button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+    .loader.is-open{opacity:0;transition:opacity .4s ease!important}
+  }
+</style>
+</head>
+<body>
+
+<main class="page" id="page">
+  <div>
+    <h1>Combien de cycles<br>reste-t-il&nbsp;?</h1>
+    <p>Ici commence la scène 0 — l'avion (remplacée par le vrai frontend).</p>
+    <button id="replay">Rejouer le chargement</button>
+  </div>
+</main>
+
+<div class="loader" id="loader" role="status" aria-live="polite" aria-label="Chargement d'ARGUS-X">
+  <div class="lid lid--top"></div>
+  <div class="lid lid--bot"></div>
+
+  <div class="meta" aria-hidden="true">
+    <p class="tl">NASA C-MAPSS · FD001</p>
+    <p class="tr">100 moteurs · 14 capteurs<br>défaillance : HPC</p>
+    <ul class="legend">
+      <li><i style="background:var(--red)"></i>vie restante (RUL)</li>
+      <li><i style="background:var(--navy)"></i>flux capteurs</li>
+    </ul>
+  </div>
+
+  <div class="stage">
+    <svg class="mark" viewBox="0 0 240 240" aria-hidden="true">
+      <defs>
+        <clipPath id="base"><rect x="0" y="0" width="240" height="212"/></clipPath>
+        <path id="blade" d="M0 -8 C7 -13 9 -21 5 -27 L0 -27 C2 -20 0 -13 -5 -8 Z"/>
+      </defs>
+      <g class="brackets" fill="none" stroke="#2F4A72" stroke-width="3" stroke-linecap="square">
+        <path d="M10 34 V10 H34"/><path d="M206 10 H230 V34"/><path d="M230 206 V230 H206"/><path d="M34 230 H10 V206"/>
+      </g>
+      <path class="a-leg" d="M32 214 L120 36 L208 214" fill="none" stroke="#2F4A72" stroke-width="30"
+            stroke-linejoin="miter" clip-path="url(#base)"/>
+      <path class="path" d="M14 198 C80 204 168 176 226 116" fill="none" stroke="#E3515B" stroke-width="3.5" stroke-linecap="round"/>
+      <circle class="path-dot" cx="226" cy="116" r="4.5" fill="#E3515B"/>
+      <g class="eye" id="eye">
+        <path d="M38 150 Q120 78 202 150 Q120 222 38 150 Z" fill="#FFF7F2" stroke="#2F4A72" stroke-width="6" stroke-linejoin="round"/>
+        <circle cx="120" cy="150" r="32" fill="none" stroke="#FFC6B8" stroke-width="3"/>
+        <circle id="arc" cx="120" cy="150" r="32" fill="none" stroke="#E3515B" stroke-width="3" stroke-linecap="round"
+                stroke-dasharray="0 201" transform="rotate(-90 120 150)"/>
+        <circle cx="120" cy="150" r="27" fill="#FFE3D6"/>
+        <g class="fan" id="fan"><g transform="translate(120 150)" fill="#2F4A72">
+          <use href="#blade"/><use href="#blade" transform="rotate(30)"/><use href="#blade" transform="rotate(60)"/>
+          <use href="#blade" transform="rotate(90)"/><use href="#blade" transform="rotate(120)"/><use href="#blade" transform="rotate(150)"/>
+          <use href="#blade" transform="rotate(180)"/><use href="#blade" transform="rotate(210)"/><use href="#blade" transform="rotate(240)"/>
+          <use href="#blade" transform="rotate(270)"/><use href="#blade" transform="rotate(300)"/><use href="#blade" transform="rotate(330)"/>
+        </g></g>
+        <g class="pupil" id="pupil">
+          <circle cx="120" cy="150" r="8.5" fill="#E3515B"/><circle cx="117" cy="147" r="2.6" fill="#FFF7F2"/>
+        </g>
+      </g>
+    </svg>
+
+    <h1 class="word" aria-label="ARGUS-X">
+      <span style="animation-delay:1.15s">A</span><span style="animation-delay:1.21s">R</span><span style="animation-delay:1.27s">G</span><span style="animation-delay:1.33s">U</span><span style="animation-delay:1.39s">S</span><span class="dash" style="animation-delay:1.45s">-</span><span class="x" style="animation-delay:1.55s">X</span>
+    </h1>
+    <p class="slogan">See Everything. Anticipate Failure.</p>
+    <div class="meter"><span id="bar"></span></div>
+    <p class="status"><span id="label">Initialisation du jumeau numérique</span> — <span id="pct">0</span>&nbsp;%</p>
+  </div>
+
+  <button class="skip" id="skip">Entrer ↵</button>
+</div>
+
+<script>
+/* PREVIEW ONLY: progress is simulated here. In the real frontend, drive setProgress()
+   from THREE.LoadingManager + document.fonts.ready + the first /api/fleet response. */
+const $ = id => document.getElementById(id);
+/* ?still : jump every intro animation to its end state (for screenshots / tests) */
+if (new URLSearchParams(location.search).has('still')) {
+  const st = document.createElement('style');
+  st.textContent = '*{animation-delay:-30s!important;transition:none!important}';
+  document.head.appendChild(st);
+}
+const loader = $('loader'), eye = $('eye'), fan = $('fan'), arc = $('arc'), pupil = $('pupil');
+const steps = [[0,'Initialisation du jumeau numérique'],[30,'Chargement de la flotte — 100 moteurs'],
+               [60,'Lecture des 14 capteurs'],[85,'Calibration du modèle RUL'],[100,'Prêt']];
+let progress = 0, angle = 0, done = false, raf;
+const ARC = 201;
+
+function setProgress(p){
+  progress = Math.min(100, Math.max(progress, p));
+  $('bar').style.transform = `scaleX(${progress/100})`;
+  $('pct').textContent = Math.round(progress);
+  arc.setAttribute('stroke-dasharray', `${(progress/100)*ARC} ${ARC}`);
+  $('label').textContent = steps.filter(s => progress >= s[0]).pop()[1];
+  if (progress >= 100 && !done) finish();
+}
+function spin(){ angle += 0.6 + progress * 0.09; fan.style.transform = `rotate(${angle}deg)`; raf = requestAnimationFrame(spin); }
+function finish(){
+  done = true;
+  setTimeout(() => { eye.classList.add('blink'); pupil.classList.add('dilate'); }, 250);
+  setTimeout(() => loader.classList.add('is-open'), 700);
+  setTimeout(() => { loader.classList.add('is-gone'); cancelAnimationFrame(raf); }, 1800);
+}
+function start(){
+  setProgress(0); spin();
+  if (new URLSearchParams(location.search).has('still')) { setProgress(+new URLSearchParams(location.search).get('still') || 64); return; }
+  let t = 0; const sim = setInterval(() => { t += 1; setProgress(t < 70 ? t*1.1 : 77 + (t-70)*0.9); if (progress >= 100) clearInterval(sim); }, 40);
+}
+$('skip').onclick = () => setProgress(100);
+addEventListener('keydown', e => { if (!done && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) setProgress(100); });
+$('replay').onclick = () => location.reload();
+start();
+</script>
+</body>
+</html>

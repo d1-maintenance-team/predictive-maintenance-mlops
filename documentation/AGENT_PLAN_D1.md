@@ -922,3 +922,60 @@ Append `## Second-review run summary (§12 + §13)` to `AGENT_LOG.md` (same 6-it
   - each with a check that no known product or brand uses it. Do a web search and record what was found; mark it "unverified" if the search is not possible.
 - Mark it **NEEDS USER REVIEW** and **do not rename anything** until the user chooses.
 - Meanwhile, make the name a **single constant** (e.g. `PROJECT_NAME` in a shared config read by the frontend build, FastAPI's `title`, `build_dashboards.py` for the folder and dashboard titles, and a README placeholder or generator), so the final rename is one change everywhere. Add a test that no hard-coded "CycleLeft" remains outside that constant.
+
+---
+
+## 14. Final name, logo and loading page (user decision, 2026-12-13) — overrides §13.5.3
+
+**The name is chosen: `ARGUS-X`.** Slogan: **"See Everything. Anticipate Failure."** Keep the slogan in English everywhere as the brand line; the FR toggle may add a subtitle "Tout voir. Anticiper la panne." under it. Do **not** write `NAME_OPTIONS.md`.
+
+The rename is still done through the single constant from §13.5.3 (`PROJECT_NAME = "ARGUS-X"`, `PROJECT_SLOGAN = "See Everything. Anticipate Failure."`), and it applies everywhere: frontend, FastAPI `title`, Grafana folder and dashboard titles, README, `DEFENSE_NOTES.md` and the docs. Add a test that no "CycleLeft" remains outside history/changelog notes.
+
+### 14.1 Logo (already designed — integrate, don't redesign)
+
+Files in `documentation/brand/`:
+
+| File | What |
+|---|---|
+| `argus-x-mark.svg` | The mark only (favicon, loader, nav) |
+| `argus-x-logo.svg` | Mark + wordmark + slogan (README header, Grafana, about) |
+| `loader-preview.html` | Working loading page, standalone (open it in a browser; `?still=64` freezes it for screenshots) |
+| `loader-preview.png` | Screenshot of the loader |
+
+What the mark means:
+- the bold **A** stands for ARGUS (the hundred-eyed watcher of myth);
+- the **eye** is the A's crossbar and its iris is a **turbofan seen from the front**, with the red pupil as the spinner, i.e. the part we watch;
+- the **red arc** around the iris is the remaining-life (RUL) gauge;
+- the **viewfinder brackets** say "see everything";
+- the **red trajectory** is the flight path.
+
+Colours are only the §12.2 palette.
+
+Tasks:
+1. Copy the SVGs to `frontend/public/brand/`. Generate the favicon set (`favicon.svg` from the mark, 32/180/512 PNGs, `site.webmanifest`).
+2. Convert the wordmark text in `argus-x-logo.svg` to outlined paths (the Archivo 800 that the frontend already self-hosts), so the logo renders the same without the font.
+3. Make a one-colour variant (`argus-x-mark-mono.svg`, navy only) for small sizes, and check that the mark is still readable at 32 px. If the trajectory or arc becomes noise at 32 px, drop them in the favicon only.
+4. Use the logo in the README header, the nav (mark + "ARGUS-X"), the Grafana dashboard header text panel (or the folder description), and the FastAPI docs title.
+
+### 14.2 Loading page (port `loader-preview.html` into the frontend)
+
+The sequence, as in the preview:
+- two lid panels with a hairline seam;
+- the A draws itself;
+- the brackets lock on;
+- the eye opens;
+- the fan iris spins faster as loading progresses, and the red RUL arc fills with the progress;
+- the wordmark letters rise and the slogan fades in;
+- a thin meter shows the percentage with a status line;
+- at 100 %, the eye blinks, the pupil dilates, and the lids part to reveal **scene 0 (the airplane)**, whose first camera move starts as the lids open.
+
+Rules:
+1. **Real progress only.** Drive it from `THREE.LoadingManager` (glTF airliner + textures + env map), `document.fonts.ready`, and the first `/api/fleet` response (with a timeout so an API outage doesn't block). Never show a fake percentage. The status labels follow the real stages.
+2. Skip: the "Entrer ↵" button and the Enter/Space/Escape keys. Repeat visits in the same session play a short version (≤ 0.8 s; use `sessionStorage`). `prefers-reduced-motion` gives a simple cross-fade. The loader also works if WebGL is unavailable (it then reveals the fallback page).
+3. Accessibility: `role="status"` with `aria-live`; the percentage is readable by screen readers; focus moves to the main content after reveal; the loader never traps focus.
+4. Keep the timing budget: the minimum display is about 1.6 s on first visit so the logo animation completes. The maximum is bounded by real loading only.
+5. Playwright screenshots: `frontend_v3_loader_{start,mid,end}.png` (use `?still=<pct>` or an equivalent test hook) and the reveal frame, with zero console errors.
+
+### 14.3 Where it goes in the order
+
+Do the 14.1 rename and logo with step 2 of §13.4 (the frontend pass), and do 14.2 right after the realistic plane (the loader needs the real asset list). Report in the same "Second-review run summary (§12 + §13 + §14)".
