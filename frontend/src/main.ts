@@ -401,7 +401,7 @@ function init3D(): void {
     // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
     camCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-14.25, -3.45, 5.75), // 0 hero: close front three-quarter from just below the wing (image mirrored: nose to the right)
+        new THREE.Vector3(-22.33, -5.61, 9.8), // 0 hero: fitted to the approved mock-up (long lens, from below/front, nose right once mirrored)
         new THREE.Vector3(-8.5, 1.6, 11.0), // 1 closing in
         r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
         r(-0.25, 0.45, 3.4), //                  3 HPC close-up
@@ -416,7 +416,7 @@ function init3D(): void {
     );
     lookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-2.72, -1.25, 2.88),
+        new THREE.Vector3(-6.24, -1.98, 4.82),
         new THREE.Vector3(A.x * 0.6 - 0.4 * k, A.y * 0.6, A.z * 0.6),
         // engine kept on the left half of the (mirrored) frame, text column on the right
         r(-0.55, 0, 0),
@@ -431,6 +431,8 @@ function init3D(): void {
       "centripetal"
     );
     loader.markSceneReady();
+    // dev-only handle used to fit the hero camera to the approved mock-up (stripped from builds)
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__argus = { THREE, camera, airplane, flight };
   });
 
   let targetProgress = 0;
@@ -468,12 +470,22 @@ function init3D(): void {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     if (w >= 960) camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
+    else if (w / h < 1) camera.setViewOffset(w, h, -w * 0.5, -h * 0.17, w, h); // portrait: aircraft below the headline
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     clouds.resize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   };
   updateProjection();
   window.addEventListener("resize", updateProjection);
+
+  // The hero composition was fitted in a 1760x893 window; narrower windows keep the same
+  // horizontal framing (the vertical field opens up) so the aircraft never clips at the sides.
+  const BASE_FOV = 34;
+  const HERO_FOV = 15.87;
+  const HERO_ASPECT = 1760 / 893;
+  const heroFov = (aspect: number) =>
+    aspect >= HERO_ASPECT ? HERO_FOV
+      : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HERO_FOV / 2)) * HERO_ASPECT / Math.max(aspect, 0.3)));
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const seg = (p: number, a: number, b: number) => clamp01((p - a) / (b - a));
@@ -518,6 +530,9 @@ function init3D(): void {
       if (!reduced) camPos.y += Math.sin(t * 0.7) * 0.02 * (1 + 4 * air);
       camera.position.copy(camPos);
       camera.lookAt(lookAtPos);
+      // hero uses a long lens (as in the mock-up), opening to the normal lens as the camera dollies in
+      const fov = THREE.MathUtils.lerp(heroFov(Math.max(camera.aspect, 0.72)), BASE_FOV, THREE.MathUtils.smoothstep(p, 0, 0.13));
+      if (Math.abs(fov - camera.fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     } else {
       camera.position.set(-16.0, 4.2, 19.5);
       camera.lookAt(-3.4, 0.6, 1.0);

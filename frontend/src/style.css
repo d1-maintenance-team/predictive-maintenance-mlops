@@ -931,3 +931,25 @@ html, body { background: linear-gradient(180deg, #1F7FA8 0%, #A8D3D2 62%, #FDD7A
 .hero-sub { max-width: 560px; font-size: clamp(1.05rem, 1.45vw, 1.4rem); }
 .brand-logo { width: 54px; height: 54px; }
 .brand { font-size: 0.88rem; }
+
+/* type sized to the approved mock-up (measured at 1760 px wide) */
+.editorial-hero h1 { font-size: clamp(2.4rem, 4.65vw, 5.6rem); font-weight: 700; line-height: 0.98; letter-spacing: -0.02em; margin-bottom: 1.1rem; }
+.hero-sub { font-size: clamp(1rem, 1.3vw, 1.5rem); font-weight: 500; line-height: 1.5; max-width: 34vw; }
+.scroll-cue { font-size: clamp(0.82rem, 0.95vw, 1.1rem); letter-spacing: 0.06em; font-weight: 700; }
+.topbar .nav-link { font-size: clamp(0.9rem, 0.98vw, 1.1rem); font-weight: 600; }
+.topbar-slogan { font-size: clamp(0.85rem, 0.98vw, 1.1rem); font-weight: 600; }
+.brand-logo { width: clamp(44px, 3.2vw, 60px); height: clamp(44px, 3.2vw, 60px); }
+@media (max-width: 760px) {
+  .editorial-hero { width: 100%; }
+  .editorial-hero h1 { font-size: clamp(2.2rem, 10vw, 3rem); }
+  .hero-sub { max-width: none; }
+  .scene-0 { align-items: flex-start; padding-top: 6.5rem; }
+}
+.editorial-hero { width: 30vw; }
+@media (max-width: 760px) { .editorial-hero { width: 100%; } }
+.hero-sub { width: 34vw; max-width: none; }
+@media (max-width: 760px) { .hero-sub { width: auto; } }
+@media (max-width: 760px) {
+  .topbar-left { display: flex; visibility: hidden; }
+  .brand { grid-column: 2; }
+}
