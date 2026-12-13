@@ -407,7 +407,7 @@ def write_protocol() -> dict[str, Any]:
         "seeds": [42, 73, 101, 202],
         "search_space": SEARCH_SPACE,
         "decision_rule": "Lowest 5-fold outer-CV RMSE against uncapped active_multi truth wins. Within 0.1 RMSE, prefer simpler model (fewer parameters), then lower NASA score.",
-        "official_test_policy": "data/test_FD001.txt and data/RUL_FD001.txt are never read during protocol, Optuna search, or CV; read once in --final --evaluate-official.",
+        "official_test_policy": "Official test files are never read during protocol, Optuna search, or CV; read once in --final --evaluate-official.",
     }
     out_path = ART_DIR / "protocol.json"
     out_path.write_text(json.dumps(protocol, indent=2) + "\n", encoding="utf-8")
