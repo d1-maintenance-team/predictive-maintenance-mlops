@@ -10,6 +10,7 @@ import { PROJECT_NAME, PROJECT_SLOGAN, TEAM_LINE } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
 import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
 import { initLoader } from "./loader";
+import { initCinema, setCinemaHpcStatus } from "./cinema";
 import {
   renderDriftDiagram,
   renderModelChart,
@@ -87,6 +88,7 @@ function updateHpcFromSelection(): void {
   const row = fleetMap.get(selectedEngineId) ?? null;
   const rul = row ? row.predicted_rul : null;
   if (turbofanRig) turbofanRig.setHpcColor(rulHex(rul));
+  setCinemaHpcStatus(row ? (row.status.toUpperCase() as "CRITICAL" | "WARNING" | "NORMAL") : null);
 
   const rulEl = document.getElementById("live-rul");
   const stEl = document.getElementById("live-status");
@@ -550,6 +552,9 @@ document.getElementById("lang-toggle")?.addEventListener("click", () => {
   updateHpcFromSelection();
 });
 
-init3D();
+// Cinematic photoreal scroll story replaces the procedural 3D scene.
+// init3D() is kept for reference (?scene=3d) while the photo story is reviewed.
+if (new URLSearchParams(window.location.search).get("scene") === "3d") init3D();
+else initCinema(loader);
 void hydrateLiveData();
 window.setInterval(() => void hydrateLiveData(), 15000);

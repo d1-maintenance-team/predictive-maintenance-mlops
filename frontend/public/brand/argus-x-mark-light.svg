@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="t">
+  <title id="t">ARGUS-X mark</title>
+  <defs>
+    <clipPath id="base"><rect x="0" y="0" width="240" height="212"/></clipPath>
+    <path id="blade" d="M0 -8 C7 -13 9 -21 5 -27 L0 -27 C2 -20 0 -13 -5 -8 Z"/>
+  </defs>
+  <!-- viewfinder brackets: "see everything" -->
+  <g fill="none" stroke="#F2ECE4" stroke-width="3" stroke-linecap="square">
+    <path d="M10 34 V10 H34"/><path d="M206 10 H230 V34"/>
+    <path d="M230 206 V230 H206"/><path d="M34 230 H10 V206"/>
+  </g>
+  <!-- the A -->
+  <path d="M32 214 L120 36 L208 214" fill="none" stroke="#F2ECE4" stroke-width="30" stroke-linejoin="miter" clip-path="url(#base)"/>
+  <!-- flight path / trajectory -->
+  <path d="M14 198 C80 204 168 176 226 116" fill="none" stroke="#E3515B" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="226" cy="116" r="4.5" fill="#E3515B"/>
+  <!-- the eye is the crossbar -->
+  <path d="M38 150 Q120 78 202 150 Q120 222 38 150 Z" fill="#121827" stroke="#F2ECE4" stroke-width="6" stroke-linejoin="round"/>
+  <!-- remaining-life arc around the iris (70 %) -->
+  <circle cx="120" cy="150" r="32" fill="none" stroke="#FFC6B8" stroke-width="3"/>
+  <circle cx="120" cy="150" r="32" fill="none" stroke="#E3515B" stroke-width="3" stroke-linecap="round"
+          stroke-dasharray="140.7 201" transform="rotate(-90 120 150)"/>
+  <!-- iris = turbofan seen from the front -->
+  <circle cx="120" cy="150" r="27" fill="#2A3246"/>
+  <g transform="translate(120 150)" fill="#F2ECE4">
+    <use href="#blade"/><use href="#blade" transform="rotate(30)"/><use href="#blade" transform="rotate(60)"/>
+    <use href="#blade" transform="rotate(90)"/><use href="#blade" transform="rotate(120)"/><use href="#blade" transform="rotate(150)"/>
+    <use href="#blade" transform="rotate(180)"/><use href="#blade" transform="rotate(210)"/><use href="#blade" transform="rotate(240)"/>
+    <use href="#blade" transform="rotate(270)"/><use href="#blade" transform="rotate(300)"/><use href="#blade" transform="rotate(330)"/>
+  </g>
+  <!-- pupil = spinner hub, the HPC signal -->
+  <circle cx="120" cy="150" r="8.5" fill="#E3515B"/>
+  <circle cx="117" cy="147" r="2.6" fill="#121827"/>
+</svg>

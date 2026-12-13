@@ -720,3 +720,117 @@ p {
   .rul-block { border-right: none; border-bottom: 1px solid var(--border); padding-right: 0; padding-bottom: 0.9rem; }
   .tl, .tr, .legend { display: none; }
 }
+
+/* =====================================================================
+   CINEMA MODE — photoreal scroll story (src/cinema.ts)
+   Colours are sampled from the four photographs, not invented:
+   dusk ink #0E1322 (HPC backdrop), warm ivory highlight #F2ECE4,
+   sunset amber rim light #E5A177, dusk steel blue #9FB4CF,
+   inspection red #E3515B (the highlighted HPC stage).
+   ===================================================================== */
+body.cinema {
+  --bg: #0E1322;
+  --surface: #141B2D;
+  --surface-alt: #1A2236;
+  --border: rgba(242, 236, 228, 0.18);
+  --text: #F2ECE4;
+  --heading: #E5A177;
+  --muted: #B9B1AA;
+  --attention: #E3515B;
+  --attention-text: #F28A8F;
+  --healthy: #9FB4CF;
+  --data: #9FB4CF;
+  --warning: #E5A177;
+  --critical: #E3515B;
+  background: #0E1322;
+  color: var(--text);
+}
+body.cinema #scene-canvas,
+body.cinema #leaders-svg,
+body.cinema #labels-layer { display: none; }
+
+/* ---- the photo stack ---- */
+.cine-stage { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #0E1322; }
+.cine-shot { position: absolute; inset: 0; will-change: opacity, transform; }
+.cine-shot img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  will-change: transform, filter; user-select: none;
+}
+.cine-veil {
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(9, 12, 22, 0.78) 0%, rgba(9, 12, 22, 0.42) 34%, rgba(9, 12, 22, 0) 62%);
+}
+.cine-scrim { position: absolute; inset: 0; background: rgba(10, 14, 25, 0.8); }
+.cine-flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 48%, #FFF4E6 0%, rgba(255, 228, 196, 0.6) 35%, rgba(255, 220, 180, 0) 75%); }
+.cine-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(4, 6, 12, 0.55) 100%); }
+.cine-grain {
+  position: absolute; inset: -50%; opacity: 0.07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation: cine-grain 0.9s steps(4) infinite;
+}
+@keyframes cine-grain { 0%{transform:translate(0,0)} 25%{transform:translate(-3%,2%)} 50%{transform:translate(2%,-3%)} 75%{transform:translate(-2%,-1%)} 100%{transform:translate(0,0)} }
+.cine-bar { position: absolute; left: 0; right: 0; height: 7.5vh; background: #05070D; }
+.cine-bar--top { top: 0; transform-origin: top; }
+.cine-bar--bot { bottom: 0; transform-origin: bottom; }
+
+/* inspected HPC stage: a pulse whose colour follows the selected engine (one status rule) */
+.cine-hpc-glow {
+  position: absolute; left: 48%; top: 51%; width: 9vw; height: 52vh;
+  translate: -50% -50%; border-radius: 40%;
+  background: radial-gradient(ellipse at center, rgba(227, 81, 91, 0.55) 0%, rgba(227, 81, 91, 0) 70%);
+  mix-blend-mode: screen; animation: cine-pulse 2.4s ease-in-out infinite;
+}
+.cine-hpc-glow[data-status="warning"] { background: radial-gradient(ellipse at center, rgba(229, 161, 119, 0.5) 0%, rgba(229, 161, 119, 0) 70%); }
+.cine-hpc-glow[data-status="normal"] { background: radial-gradient(ellipse at center, rgba(159, 180, 207, 0.35) 0%, rgba(159, 180, 207, 0) 70%); animation-duration: 4s; }
+@keyframes cine-pulse { 0%,100% { opacity: 0.45 } 50% { opacity: 1 } }
+
+/* ---- chrome on top of the film ---- */
+body.cinema .topbar { background: linear-gradient(180deg, rgba(6, 9, 17, 0.7), rgba(6, 9, 17, 0)); border-bottom: 0; }
+body.cinema .brand, body.cinema .nav-link, body.cinema .lang-btn { color: #F2ECE4; }
+body.cinema .lang-btn { background: transparent; border-color: rgba(242, 236, 228, 0.35); }
+body.cinema .brand-logo { content: url("/brand/argus-x-mark-light.svg"); }
+body.cinema .progress-rail { background: rgba(242, 236, 228, 0.08); }
+body.cinema #progress-fill { background: #E5A177; }
+
+/* ---- type on the photographs: no boxes, light ink with a soft shadow ---- */
+body.cinema main#story { position: relative; z-index: 2; }
+body.cinema .scene h1,
+body.cinema .scene h2,
+body.cinema .scene p,
+body.cinema .scene dt,
+body.cinema .scene dd { text-shadow: 0 1px 18px rgba(4, 6, 12, 0.55); }
+body.cinema .editorial-hero,
+body.cinema .pull-quote,
+body.cinema .cutaway-caption,
+body.cinema .spec-sheet,
+body.cinema .sensor-spread,
+body.cinema .diagram-band,
+body.cinema .live-sheet { background: transparent !important; box-shadow: none; }
+body.cinema .editorial-hero h1 { color: #F7F1EA; max-width: 12ch; hyphens: manual; }
+body.cinema .editorial-hero .eyebrow { color: #E5A177; }
+body.cinema .scroll-cue { color: #F2ECE4; border-bottom-color: #E5A177; }
+body.cinema .pull-quote { border-left-color: #E5A177; }
+body.cinema .spec-sheet,
+body.cinema .sensor-spread,
+body.cinema .diagram-band,
+body.cinema .live-sheet { border-top-color: rgba(242, 236, 228, 0.5); }
+body.cinema .live-sheet,
+body.cinema .diagram-band { border-color: rgba(242, 236, 228, 0.16); }
+body.cinema .accent-heading,
+body.cinema .scene-index.accent { color: #F28A8F; }
+body.cinema .big-stat { color: #E3515B; }
+
+/* ---- live panel ---- */
+body.cinema .engine-picker select { background: #141B2D; color: #F2ECE4; border-color: rgba(242, 236, 228, 0.4); }
+body.cinema .rul-number { color: #F7F1EA; }
+body.cinema .status-normal { border-color: #9FB4CF; color: #0E1322; background: #9FB4CF; }
+body.cinema .status-warning { border-color: #E5A177; color: #0E1322; background: #E5A177; }
+body.cinema .status-critical { border-color: #E3515B; color: #FFF7F2; background: #E3515B; }
+body.cinema .alerts-list li { background: transparent; border-color: rgba(242, 236, 228, 0.16); color: #F2ECE4; }
+body.cinema .cta-btn { background: #F2ECE4; color: #0E1322; }
+body.cinema .cta-btn:hover { background: #E5A177; }
+body.cinema .footer { color: #B9B1AA; border-top-color: rgba(242, 236, 228, 0.16); }
+body.cinema .topbar { background: linear-gradient(180deg, rgba(5, 7, 13, 0.94) 0%, rgba(5, 7, 13, 0.78) 70%, rgba(5, 7, 13, 0) 100%); }
+body.cinema .editorial-hero h1 { max-width: 13ch; }
+body.cinema #sparkline rect[fill] { fill-opacity: 0.35; }
+body.cinema .editorial-hero .eyebrow { display: none; }
