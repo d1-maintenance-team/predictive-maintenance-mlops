@@ -335,8 +335,20 @@ function init3D(): void {
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
   camera.position.set(-7.6, 2.5, 11.2);
 
+  const loadingManager = new THREE.LoadingManager();
+  loadingManager.onProgress = (_url, loaded, total) => {
+    if (total > 0) loader.setResourceProgress(0.3 + 0.65 * (loaded / total));
+  };
+  loadingManager.onLoad = () => {
+    loader.setResourceProgress(1.0);
+    loader.markSceneReady();
+  };
+  loadingManager.onError = () => {
+    loader.markSceneReady();
+  };
+
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.5);
-  const airplane = buildAirplane(clipPlane);
+  const airplane = buildAirplane(clipPlane, loadingManager);
   scene.add(airplane.root);
 
   const turbofan = buildTurbofan(airplane.leftNacelleAnchor);
@@ -346,7 +358,7 @@ function init3D(): void {
   const flow = buildTelemetryFlow(airplane.leftNacelleAnchor);
   flow.setColors(activePalette.dataHex, activePalette.driftHex);
   airplane.root.add(flow.root);
-  loader.setResourceProgress(0.85);
+  loader.setResourceProgress(0.3);
 
   // At most 3 crisp navy-on-ivory leader-line callouts (Fan, HPC, Turbines), never occluded
   const SHOW_LABELS = ["lblFan", "lblHpc", "lblTurb"] as const;
