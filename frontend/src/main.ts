@@ -1,6 +1,6 @@
 import "./style.css";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
@@ -10,7 +10,6 @@ import { PROJECT_NAME, PROJECT_SLOGAN, TEAM_LINE } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
 import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
 import { initLoader } from "./loader";
-import { initCinema, setCinemaLive } from "./cinema";
 import {
   renderDriftDiagram,
   renderModelChart,
@@ -88,15 +87,6 @@ function updateHpcFromSelection(): void {
   const row = fleetMap.get(selectedEngineId) ?? null;
   const rul = row ? row.predicted_rul : null;
   if (turbofanRig) turbofanRig.setHpcColor(rulHex(rul));
-  setCinemaLive(row);
-  const liveTxt = document.getElementById("nav-live-text");
-  if (liveTxt && fleetMap.size) {
-    let crit = 0;
-    fleetMap.forEach((r) => { if (r.status.toUpperCase() === "CRITICAL") crit += 1; });
-    liveTxt.textContent = currentLang === "fr"
-      ? `${fleetMap.size} moteurs · ${crit} critiques`
-      : `${fleetMap.size} engines · ${crit} critical`;
-  }
 
   const rulEl = document.getElementById("live-rul");
   const stEl = document.getElementById("live-status");
@@ -307,70 +297,66 @@ function init3D(): void {
   const canvas = document.getElementById("scene-canvas") as HTMLCanvasElement;
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   } catch {
     document.getElementById("webgl-fallback")?.classList.remove("hidden");
     loader.markSceneReady();
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.localClippingEnabled = true;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = activePalette.exposure;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.0;
 
   const scene = new THREE.Scene();
-  // Transparent WebGL background lets the warm #FFE3D6 -> #FFF7F2 -> #EEF0F6 sky gradient shine cleanly
-  scene.background = null;
+  const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 400);
 
+  const manager = new THREE.LoadingManager();
+  manager.onProgress = (_url, loaded, total) => {
+    if (total > 0) loader.setResourceProgress(0.1 + 0.85 * (loaded / total));
+  };
+  manager.onLoad = () => loader.setResourceProgress(1);
+  manager.onError = () => loader.markSceneReady();
+
+  // Real captured sky (Poly Haven, CC0): photographed panorama as background,
+  // and its HDR version as the image-based lighting for paint and metal.
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = envTex;
-  scene.environmentIntensity = activePalette.mode === "light" ? 0.58 : 0.45;
-  loader.setResourceProgress(0.45);
+  new RGBELoader(manager).load("/sky/sky_1k.hdr", (hdr) => {
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = pmrem.fromEquirectangular(hdr).texture;
+    hdr.dispose();
+  });
+  const skyTex = new THREE.TextureLoader(manager).load("/sky/sky_8k.jpg");
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  skyTex.anisotropy = 8;
+  scene.background = skyTex;
+  scene.environmentIntensity = 1.0;
 
-  // Calibrated daylight studio three-point lighting
-  const keyLight = new THREE.DirectionalLight(0xfffaf5, 2.0);
-  keyLight.position.set(-6, 9, 10);
-  scene.add(keyLight);
+  // Sun, matching the sun's position in the panorama (elevation ~47 deg)
+  const sun = new THREE.DirectionalLight(0xfff4e6, 2.4);
+  sun.position.set(0.58, 0.73, 0.37).multiplyScalar(30);
+  scene.add(sun);
 
-  const rimLight = new THREE.DirectionalLight(0xffc6b8, 1.15);
-  rimLight.position.set(7, 4, -7);
-  scene.add(rimLight);
+  const airplane = buildAirplane(manager);
+  const flight = new THREE.Group(); // gentle flight motion lives here
+  flight.add(airplane.root);
+  scene.add(flight);
 
-  const fillLight = new THREE.HemisphereLight(0xfff7f2, 0x2f4a72, 0.72);
-  scene.add(fillLight);
-
-  const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
-  camera.position.set(-7.6, 2.5, 11.2);
-
-  const loadingManager = new THREE.LoadingManager();
-  loadingManager.onProgress = (_url, loaded, total) => {
-    if (total > 0) loader.setResourceProgress(0.3 + 0.65 * (loaded / total));
-  };
-  loadingManager.onLoad = () => {
-    loader.setResourceProgress(1.0);
-    loader.markSceneReady();
-  };
-  loadingManager.onError = () => {
-    loader.markSceneReady();
-  };
-
-  const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.5);
-  const airplane = buildAirplane(clipPlane, loadingManager);
-  scene.add(airplane.root);
-
-  const turbofan = buildTurbofan(airplane.leftNacelleAnchor);
+  const engine = new THREE.Group();
+  const turbofan = buildTurbofan(new THREE.Vector3());
   turbofanRig = turbofan;
-  airplane.root.add(turbofan.root);
-
-  const flow = buildTelemetryFlow(airplane.leftNacelleAnchor);
+  engine.add(turbofan.root);
+  const flow = buildTelemetryFlow(new THREE.Vector3());
   flow.setColors(activePalette.dataHex, activePalette.driftHex);
-  airplane.root.add(flow.root);
-  loader.setResourceProgress(0.3);
+  engine.add(flow.root);
+  engine.visible = false;
+  airplane.root.add(engine);
+  updateHpcFromSelection();
 
-  // At most 3 crisp navy-on-ivory leader-line callouts (Fan, HPC, Turbines), never occluded
+  // Leader-line callouts (Fan, HPC, Turbines) in the cutaway scenes only
   const SHOW_LABELS = ["lblFan", "lblHpc", "lblTurb"] as const;
   const LABEL_OFFSETS: Record<string, [number, number]> = {
     lblFan: [-95, -92],
@@ -381,7 +367,6 @@ function init3D(): void {
   const leadersSvg = document.getElementById("leaders-svg")!;
   const labelEls: Record<string, HTMLDivElement> = {};
   const leaderLines: Record<string, SVGLineElement> = {};
-
   for (const key of SHOW_LABELS) {
     const div = document.createElement("div");
     div.className = key === "lblHpc" ? "stage-label hpc" : "stage-label";
@@ -389,52 +374,61 @@ function init3D(): void {
     div.textContent = TRANSLATIONS[currentLang][key] ?? key;
     labelsLayer.appendChild(div);
     labelEls[key] = div;
-
     const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("stroke", key === "lblHpc" ? "#E3515B" : "#2F4A72");
+    line.setAttribute("stroke", key === "lblHpc" ? "#E3515B" : "#F4F6F8");
     line.setAttribute("stroke-width", "1.4");
     line.setAttribute("opacity", "0");
     leadersSvg.appendChild(line);
     leaderLines[key] = line;
   }
 
-  // Smooth spline camera path: hero airliner -> continuous zoom into left underwing turbofan cutaway
-  const A = airplane.leftNacelleAnchor;
-  const camCurve = new THREE.CatmullRomCurve3(
-    [
-      new THREE.Vector3(-7.6, 2.5, 11.2),                     // Scene 0: A320 hero 3/4 view
-      new THREE.Vector3(-4.2, 2.8, 10.4),                     // Scene 1: forward orbit
-      new THREE.Vector3(A.x - 0.35, A.y + 0.55, A.z + 2.85),  // Scene 2: nacelle cutaway
-      new THREE.Vector3(A.x - 0.05, A.y + 0.28, A.z + 1.95),  // Scene 3: HPC close-up
-      new THREE.Vector3(A.x + 0.32, A.y + 0.48, A.z + 2.55),  // Scene 4: 14 sensors
-      new THREE.Vector3(A.x + 0.25, A.y + 0.9, A.z + 3.35),   // Scene 5: pipeline flow
-      new THREE.Vector3(A.x - 0.45, A.y + 0.55, A.z + 2.85),  // Scene 6: models
-      new THREE.Vector3(A.x + 0.15, A.y + 0.45, A.z + 2.45),  // Scene 7: drift
-      new THREE.Vector3(A.x - 0.08, A.y + 0.36, A.z + 2.25),  // Scene 8: live HPC
-    ],
-    false,
-    "centripetal"
-  );
+  let camCurve: THREE.CatmullRomCurve3 | null = null;
+  let lookCurve: THREE.CatmullRomCurve3 | null = null;
 
-  const lookCurve = new THREE.CatmullRomCurve3(
-    [
-      new THREE.Vector3(-1.4, -0.1, 0.0),
-      new THREE.Vector3(0.2, -0.2, 0.0),
-      new THREE.Vector3(A.x, A.y, A.z),
-      new THREE.Vector3(A.x - 0.06, A.y, A.z),
-      new THREE.Vector3(A.x + 0.05, A.y, A.z),
-      new THREE.Vector3(A.x + 0.05, A.y + 0.3, A.z),
-      new THREE.Vector3(A.x, A.y + 0.1, A.z),
-      new THREE.Vector3(A.x, A.y + 0.08, A.z),
-      new THREE.Vector3(A.x - 0.06, A.y - 0.18, A.z),
-    ],
-    false,
-    "centripetal"
-  );
+  airplane.ready.then((f) => {
+    const k = (f.radius * 0.9) / 0.505; // turbofan fan-tip radius is 0.505 in its own units
+    engine.position.copy(f.anchor);
+    engine.scale.set(k * 0.78, k, k); // shorten the core so every blade row stays inside the A320 nacelle
+    engine.visible = true;
+    const A = f.anchor;
+    const r = (x: number, y: number, z: number) => new THREE.Vector3(A.x + x * k, A.y + y * k, A.z + z * k);
+
+    // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
+    camCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-13.5, -1.6, 16.5), // 0 hero, front three-quarter, slightly below
+        new THREE.Vector3(-8.5, -1.0, 11.0), // 1 closing in
+        r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
+        r(-0.25, 0.45, 3.4), //                  3 HPC close-up
+        r(0.4, 0.6, 3.9), //                    4 sensors
+        r(0.3, 1.1, 4.6), //                    5 pipeline
+        r(-0.5, 0.65, 4.1), //                   6 models
+        r(0.15, 0.55, 3.7), //                   7 drift
+        r(-0.15, 0.45, 3.4), //                   8 live HPC
+      ],
+      false,
+      "centripetal"
+    );
+    lookCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-4.6, -0.2, 1.0),
+        new THREE.Vector3(A.x * 0.6, A.y * 0.6, A.z * 0.6),
+        r(0, 0, 0),
+        r(-0.06, 0, 0),
+        r(0.05, 0, 0),
+        r(0.05, 0.3, 0),
+        r(0, 0.1, 0),
+        r(0, 0.08, 0),
+        r(-0.06, -0.12, 0),
+      ],
+      false,
+      "centripetal"
+    );
+    loader.markSceneReady();
+  });
 
   let targetProgress = 0;
   let smoothProgress = 0;
-
   ScrollTrigger.create({
     trigger: "#story",
     start: "top top",
@@ -449,20 +443,26 @@ function init3D(): void {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let lenis: Lenis | null = null;
   if (!reduced) {
-    lenis = new Lenis({ duration: 1.0, smoothWheel: true });
+    lenis = new Lenis({ duration: 1.1, smoothWheel: true });
     lenis.on("scroll", ScrollTrigger.update);
   }
+
+  // header hides while scrolling down, returns on scroll up
+  const topbar = document.querySelector<HTMLElement>(".topbar");
+  let lastY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    const y = window.scrollY;
+    topbar?.classList.toggle("is-hidden", y > lastY && y > 140);
+    lastY = y;
+  }, { passive: true });
 
   const updateProjection = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (w >= 960) {
-      camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
-    } else {
-      camera.clearViewOffset();
-    }
+    if (w >= 960) camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   };
   updateProjection();
@@ -474,7 +474,6 @@ function init3D(): void {
   const camPos = new THREE.Vector3();
   const lookAtPos = new THREE.Vector3();
   const clock = new THREE.Clock();
-  let firstFrameDone = false;
 
   function tick(now: number): void {
     requestAnimationFrame(tick);
@@ -482,49 +481,48 @@ function init3D(): void {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.getElapsedTime();
 
-    smoothProgress = reduced ? targetProgress : THREE.MathUtils.damp(smoothProgress, targetProgress, 7, dt);
+    smoothProgress = reduced ? targetProgress : THREE.MathUtils.damp(smoothProgress, targetProgress, 5, dt);
     const p = smoothProgress;
 
-    const cutAmt = seg(p, 0.13, 0.22);
-    const bankAmt = 1.0 - seg(p, 0.12, 0.24);
-    airplane.root.rotation.z = bankAmt * (0.05 + (reduced ? 0 : Math.sin(t * 0.5) * 0.018));
+    // airliner in flight: slow pitch/roll/heave, fading out as we get close to the engine
+    const air = reduced ? 0 : 1 - seg(p, 0.14, 0.24) * 0.85;
+    flight.rotation.z = air * (0.035 + Math.sin(t * 0.42) * 0.012);
+    flight.rotation.x = air * Math.sin(t * 0.31) * 0.014;
+    flight.rotation.y = air * Math.sin(t * 0.17) * 0.02;
+    flight.position.y = air * Math.sin(t * 0.55) * 0.09;
+    // sky slides past: the aircraft is travelling
+    scene.backgroundRotation.y = reduced ? 0 : t * 0.006;
 
-    clipPlane.constant = THREE.MathUtils.lerp(4.5, A.z - 0.04, cutAmt);
-    (airplane.leftCowlWire.material as THREE.LineBasicMaterial).opacity = cutAmt * 0.24;
+    airplane.setCutaway(seg(p, 0.15, 0.24));
+    const spin = reduced ? 1.2 : 9.0; // rad/s, fan visibly turning
+    for (const g of turbofan.spinningGroups) g.rotation.x = t * spin;
 
-    const spinSpeed = reduced ? 0.5 : 3.6;
-    for (const g of turbofan.spinningGroups) g.rotation.x = t * spinSpeed;
-
-    const hpcFocus = Math.max(
-      seg(p, 0.28, 0.38) * (1.0 - seg(p, 0.47, 0.55)),
-      seg(p, 0.86, 0.94)
-    );
-    turbofan.setFocusHpc(hpcFocus);
-
-    const sensorAmt = seg(p, 0.45, 0.52) * (1.0 - seg(p, 0.62, 0.68));
-    const pipeAmt = seg(p, 0.58, 0.64) * (1.0 - seg(p, 0.78, 0.84));
-    const driftAmt = seg(p, 0.76, 0.82) * (1.0 - seg(p, 0.90, 0.94));
+    turbofan.setFocusHpc(Math.max(seg(p, 0.28, 0.38) * (1 - seg(p, 0.47, 0.55)), seg(p, 0.86, 0.94)));
+    const sensorAmt = seg(p, 0.45, 0.52) * (1 - seg(p, 0.62, 0.68));
+    const pipeAmt = seg(p, 0.58, 0.64) * (1 - seg(p, 0.78, 0.84));
+    const driftAmt = seg(p, 0.76, 0.82) * (1 - seg(p, 0.9, 0.94));
     flow.update(t, sensorAmt, pipeAmt, driftAmt);
 
-    camCurve.getPointAt(clamp01(p), camPos);
-    lookCurve.getPointAt(clamp01(p), lookAtPos);
-    camera.position.copy(camPos);
-    camera.lookAt(lookAtPos);
+    if (camCurve && lookCurve) {
+      camCurve.getPoint(clamp01(p), camPos);
+      lookCurve.getPoint(clamp01(p), lookAtPos);
+      // hand-held camera breathing, very small
+      if (!reduced) camPos.y += Math.sin(t * 0.7) * 0.02 * (1 + 4 * air);
+      camera.position.copy(camPos);
+      camera.lookAt(lookAtPos);
+    } else {
+      camera.position.set(-13.5, -1.6, 16.5);
+      camera.lookAt(-4.6, -0.2, 1.0);
+    }
     renderer.render(scene, camera);
 
-    if (!firstFrameDone) {
-      firstFrameDone = true;
-      loader.markSceneReady();
-    }
-
-    // Crisp leader-line labels ONLY in Scenes 2-3, offset outside geometry
-    const labelsOp = seg(p, 0.21, 0.25) * (1.0 - seg(p, 0.37, 0.41));
+    const labelsOp = seg(p, 0.21, 0.25) * (1 - seg(p, 0.37, 0.41));
     for (const key of SHOW_LABELS) {
       const obj = turbofan.anchors[key];
       const el = labelEls[key];
       const line = leaderLines[key];
       if (!obj || !el || !line) continue;
-      if (labelsOp < 0.05) {
+      if (labelsOp < 0.05 || !engine.visible) {
         el.style.opacity = "0";
         line.setAttribute("opacity", "0");
         continue;
@@ -560,9 +558,6 @@ document.getElementById("lang-toggle")?.addEventListener("click", () => {
   updateHpcFromSelection();
 });
 
-// Cinematic photoreal scroll story replaces the procedural 3D scene.
-// init3D() is kept for reference (?scene=3d) while the photo story is reviewed.
-if (new URLSearchParams(window.location.search).get("scene") === "3d") init3D();
-else initCinema(loader);
+init3D();
 void hydrateLiveData();
 window.setInterval(() => void hydrateLiveData(), 15000);

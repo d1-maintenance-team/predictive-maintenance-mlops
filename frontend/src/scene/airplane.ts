@@ -1,153 +1,133 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-export interface AirplaneRig {
-  root: THREE.Group;
-  leftNacelleAnchor: THREE.Vector3;
-  leftCowl: THREE.Mesh;
-  leftCowlLip: THREE.Mesh;
-  leftCowlWire: THREE.LineSegments;
-  glbLoaded: Promise<boolean>;
+export interface EngineFrame {
+  /** turbofan root position (engine axis) */
+  anchor: THREE.Vector3;
+  /** nacelle outer radius */
+  radius: number;
+  /** x of the intake lip */
+  inletX: number;
 }
 
+export interface AirplaneRig {
+  root: THREE.Group;
+  /** resolves once the GLB is placed, with the measured near-side engine frame */
+  ready: Promise<EngineFrame>;
+  /** 0 = closed nacelle, 1 = near half of the nacelle cut away */
+  setCutaway: (amount: number) => void;
+}
+
+// World frame: nose -> -X, up -> +Y, near wing -> +Z (camera side).
+// GLB mesh frame (amvlab A320): span = x, nose = +y, up = -z.
+const S = 0.0125;
+
 /**
- * Loads the real CC BY 4.0 Airbus A320 3D model (`/models/a320.glb` from amvlab/aircraft-models,
- * logo-free variant), repaints/tints it into the ARGUS-X warm-ivory palette, and aligns its
- * left underwing engine nacelle directly with the procedural PBR turbofan cutaway anchor.
+ * Real CC BY 4.0 Airbus A320 model (amvlab/aircraft-models), repainted plain white
+ * (no airline livery, no logo). The near-side engine nacelle is measured from the mesh so
+ * the procedural turbofan sits exactly inside it; the nacelle is cut open with an
+ * intersection of clipping planes that only touches the engine, never the wing or fuselage.
  */
-export function buildAirplane(
-  clipPlane: THREE.Plane,
-  loadingManager?: THREE.LoadingManager
-): AirplaneRig {
+export function buildAirplane(loadingManager?: THREE.LoadingManager): AirplaneRig {
   const root = new THREE.Group();
 
-  // Left nacelle anchor aligned with the real A320 GLB left underwing engine
-  const leftAnchor = new THREE.Vector3(-0.35, -0.82, 2.35);
+  // Cut box: a fragment is clipped only where ALL planes are negative (clipIntersection)
+  const cutNear = new THREE.Plane(new THREE.Vector3(0, 0, -1), 999); // z > c
+  const cutFront = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0); // x > c
+  const cutBack = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0); // x < c
+  const cutTop = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); // y < c
+  let frame: EngineFrame | null = null;
 
-  // Subtle grounded contact shadow beneath airliner
-  const shCanvas = document.createElement("canvas");
-  shCanvas.width = 256;
-  shCanvas.height = 256;
-  const sctx = shCanvas.getContext("2d")!;
-  const grad = sctx.createRadialGradient(128, 128, 12, 128, 128, 124);
-  grad.addColorStop(0, "rgba(47, 74, 114, 0.16)");
-  grad.addColorStop(0.6, "rgba(47, 74, 114, 0.06)");
-  grad.addColorStop(1, "rgba(47, 74, 114, 0.0)");
-  sctx.fillStyle = grad;
-  sctx.fillRect(0, 0, 256, 256);
-  const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 16),
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(shCanvas),
-      transparent: true,
-      depthWrite: false,
-    })
-  );
-  shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.set(0.2, -2.55, 0);
-  root.add(shadowPlane);
+  const paintTex = new THREE.TextureLoader(loadingManager).load("/models/a320_paint.jpg");
+  paintTex.flipY = false;
+  paintTex.colorSpace = THREE.SRGBColorSpace;
+  paintTex.anisotropy = 8;
 
-  // Cutaway cowl wireframe + polished titanium intake lip aligned at leftAnchor
-  const cowlProfile: THREE.Vector2[] = [
-    new THREE.Vector2(0.55, -1.16),
-    new THREE.Vector2(0.59, -0.75),
-    new THREE.Vector2(0.57, 0.35),
-    new THREE.Vector2(0.49, 1.05),
-    new THREE.Vector2(0.45, 1.18),
-  ];
-  const cowlGeo = new THREE.LatheGeometry(cowlProfile, 40);
-  cowlGeo.rotateZ(-Math.PI / 2);
-
-  const leftCowlMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfff7f2,
-    metalness: 0.22,
-    roughness: 0.28,
-    clearcoat: 0.45,
-    side: THREE.DoubleSide,
-    clippingPlanes: [clipPlane],
-    transparent: true,
-    opacity: 0.0, // Hidden while GLB nacelle is intact; wireframe appears on cutaway
+  const paint = new THREE.MeshPhysicalMaterial({
+    map: paintTex,
+    metalness: 0.05,
+    roughness: 0.32,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.12,
+    side: THREE.FrontSide,
+    clippingPlanes: [cutNear, cutFront, cutBack, cutTop],
+    clipIntersection: true,
   });
-  const leftCowl = new THREE.Mesh(cowlGeo, leftCowlMat);
-  leftCowl.position.copy(leftAnchor);
-  root.add(leftCowl);
-
-  const lipGeo = new THREE.TorusGeometry(0.545, 0.028, 16, 40);
-  lipGeo.rotateY(Math.PI / 2);
-  const lipMat = new THREE.MeshStandardMaterial({
-    color: 0xd9dfe8,
-    metalness: 0.9,
-    roughness: 0.16,
-    clippingPlanes: [clipPlane],
+  // inside faces (seen only through the cutaway): bare acoustic-liner grey, not paint
+  const liner = new THREE.MeshStandardMaterial({
+    color: 0x7d848c,
+    metalness: 0.55,
+    roughness: 0.55,
+    side: THREE.BackSide,
+    clippingPlanes: [cutNear, cutFront, cutBack, cutTop],
+    clipIntersection: true,
   });
-  const leftCowlLip = new THREE.Mesh(lipGeo, lipMat);
-  leftCowlLip.position.set(leftAnchor.x - 1.16, leftAnchor.y, leftAnchor.z);
-  root.add(leftCowlLip);
 
-  const leftCowlWire = new THREE.LineSegments(
-    new THREE.EdgesGeometry(cowlGeo, 24),
-    new THREE.LineBasicMaterial({ color: 0x2f4a72, transparent: true, opacity: 0.0 })
-  );
-  leftCowlWire.position.copy(leftAnchor);
-  root.add(leftCowlWire);
+  const ready = new Promise<EngineFrame>((resolve) => {
+    new GLTFLoader(loadingManager).load("/models/a320.glb", (gltf) => {
+      let src: THREE.Mesh | undefined;
+      gltf.scene.traverse((o) => {
+        if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh;
+      });
+      const geo = src!.geometry.clone();
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
 
-  // Load real CC BY 4.0 Airbus A320 GLB (logo-free)
-  const loader = new GLTFLoader(loadingManager);
-  const glbLoaded = new Promise<boolean>((resolve) => {
-    loader.load(
-      "/models/a320.glb",
-      (gltf) => {
-        const model = gltf.scene;
-        // Orient GLB right-side up with Nose=-X (left), Tail=+X (right), Up=+Y, Wings=±Z
-        model.rotation.set(-Math.PI / 2, 0, 0);
-        const wrapper = new THREE.Group();
-        wrapper.rotation.set(0, Math.PI / 2, 0);
-        wrapper.add(model);
-        wrapper.updateMatrixWorld(true);
-
-        // Compute true world bounding box (respecting any internal GLB node scale!)
-        const box = new THREE.Box3().setFromObject(wrapper);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 15.6 / maxDim;
-
-        const pivot = new THREE.Group();
-        wrapper.position.sub(center);
-        pivot.add(wrapper);
-        pivot.scale.setScalar(scale);
-        // Align left underwing nacelle center onto leftAnchor (-0.35, -0.82, 2.35)
-        pivot.position.set(0.55, -0.15, 0.0);
-
-        // Apply ARGUS-X warm-ivory metallic clearcoat & cutaway clip plane
-        model.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            const orig = obj.material as THREE.MeshStandardMaterial;
-            const mat = new THREE.MeshPhysicalMaterial({
-              map: orig?.map ?? null,
-              color: new THREE.Color(0xfff7f2),
-              metalness: 0.16,
-              roughness: 0.34,
-              clearcoat: 0.45,
-              clearcoatRoughness: 0.22,
-              side: THREE.DoubleSide,
-              clippingPlanes: [clipPlane],
-            });
-            obj.material = mat;
-          }
-        });
-
-        root.add(pivot);
-        resolve(true);
-      },
-      undefined,
-      () => {
-        // Fallback: make cutaway cowl visible if GLB fails to load
-        leftCowlMat.opacity = 1.0;
-        resolve(false);
+      // 1. measure the near engine nacelle in mesh coordinates
+      const nb = new THREE.Box3();
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        if (v.x > 140 && v.x < 290 && v.z > 22) nb.expandByPoint(v);
       }
-    );
+      const c = new THREE.Box3().setFromBufferAttribute(pos).getCenter(new THREE.Vector3());
+
+      // 2. drop the flat painted fan discs at the intakes so the real 3D fan shows through
+      const inFan = (i: number) => {
+        const u = uv.getX(i);
+        const w = uv.getY(i);
+        return u > 0.215 && u < 0.465 && w > 0.785 && w < 0.905;
+      };
+      if (geo.index) {
+        const idx = geo.index.array;
+        const keep: number[] = [];
+        for (let t = 0; t < idx.length; t += 3) {
+          if (!(inFan(idx[t]) && inFan(idx[t + 1]) && inFan(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+        }
+        geo.setIndex(keep);
+      }
+
+      // 3. mesh -> world: X = -y, Y = -z, Z = x (centred, scaled)
+      const m = new THREE.Matrix4().set(
+        0, -S, 0, S * c.y,
+        0, 0, -S, S * c.z,
+        S, 0, 0, -S * c.x,
+        0, 0, 0, 1
+      );
+      geo.applyMatrix4(m);
+      geo.computeBoundingSphere();
+      root.add(new THREE.Mesh(geo, paint), new THREE.Mesh(geo, liner));
+
+      const halfW = (nb.max.x - nb.min.x) / 2;
+      const axis = new THREE.Vector3((nb.min.x + nb.max.x) / 2, nb.max.y, nb.max.z - halfW).applyMatrix4(m);
+      const radius = halfW * S;
+      const inletX = axis.x;
+      const anchor = new THREE.Vector3(inletX + 1.9 * radius, axis.y, axis.z);
+      frame = { anchor, radius, inletX };
+
+      cutFront.constant = inletX - 0.15;
+      cutBack.constant = -(inletX + 4.7 * radius);
+      cutTop.constant = -(anchor.y + radius * 0.92);
+      resolve(frame);
+    });
   });
 
-  return { root, leftNacelleAnchor: leftAnchor, leftCowl, leftCowlLip, leftCowlWire, glbLoaded };
+  return {
+    root,
+    ready,
+    setCutaway(amount: number) {
+      if (!frame) return;
+      cutNear.constant = frame.anchor.z + 0.02 + (1 - amount) * frame.radius * 1.4;
+    },
+  };
 }

@@ -83,9 +83,9 @@ export function buildTurbofan(anchor: THREE.Vector3): TurbofanRig {
   root.add(rotor);
 
   // Calibrated PBR metallic alloys (no blown-out white)
-  const fanMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.78, roughness: 0.24 });
-  const titaniumMat = new THREE.MeshStandardMaterial({ color: 0x8d99a8, metalness: 0.86, roughness: 0.26 });
-  const lpcMat = new THREE.MeshStandardMaterial({ color: 0x738092, metalness: 0.84, roughness: 0.28 });
+  const fanMat = new THREE.MeshStandardMaterial({ color: 0xc3c8ce, metalness: 0.92, roughness: 0.3 }); // titanium
+  const titaniumMat = new THREE.MeshStandardMaterial({ color: 0xd4d7db, metalness: 0.9, roughness: 0.22 });
+  const lpcMat = new THREE.MeshStandardMaterial({ color: 0xb4b9bf, metalness: 0.9, roughness: 0.32 });
   const hpcMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     metalness: 0.82,
@@ -93,7 +93,7 @@ export function buildTurbofan(anchor: THREE.Vector3): TurbofanRig {
     emissive: 0x111827,
     emissiveIntensity: 0.28,
   });
-  const shroudMat = new THREE.MeshStandardMaterial({ color: 0x2a313b, metalness: 0.82, roughness: 0.36 });
+  const shroudMat = new THREE.MeshStandardMaterial({ color: 0x5d636a, metalness: 0.8, roughness: 0.45 });
   const flameCanMat = new THREE.MeshStandardMaterial({
     color: 0xb4532a,
     metalness: 0.35,
@@ -101,8 +101,8 @@ export function buildTurbofan(anchor: THREE.Vector3): TurbofanRig {
     emissive: 0xd95f1e,
     emissiveIntensity: 0.75,
   });
-  const turbMat = new THREE.MeshStandardMaterial({ color: 0x6f6861, metalness: 0.85, roughness: 0.3 });
-  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x3b4452, metalness: 0.88, roughness: 0.24 });
+  const turbMat = new THREE.MeshStandardMaterial({ color: 0x8a7a6a, metalness: 0.85, roughness: 0.42 }); // heat-tinted nickel alloy
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x8e949b, metalness: 0.9, roughness: 0.3 });
 
   // Central rotor drum & stepped hub
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 2.02, 24).rotateZ(Math.PI / 2), shaftMat);
@@ -232,10 +232,11 @@ export function buildTurbofan(anchor: THREE.Vector3): TurbofanRig {
     otherMaterials,
     anchors,
     setHpcColor(hex: number) {
-      const col = new THREE.Color(hex);
+      // status tint over bare compressor steel, not a flat paint colour
+      const col = new THREE.Color(0xc9ced4).lerp(new THREE.Color(hex), 0.6);
       for (let i = 0; i < hpcMesh.count; i++) hpcMesh.setColorAt(i, col);
       if (hpcMesh.instanceColor) hpcMesh.instanceColor.needsUpdate = true;
-      hpcMat.emissive.setHex(hex);
+      hpcMat.emissive.setHex(hex).multiplyScalar(0.35);
       ringMat.color.setHex(hex);
       ringMat.emissive.setHex(hex);
     },
