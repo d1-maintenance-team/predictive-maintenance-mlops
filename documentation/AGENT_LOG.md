@@ -373,3 +373,73 @@ cd C:\IoT-Cloud-project\predictive-maintenance-mlops
   - `documentation/evidence/frontend_v3_loader_end.png`
   - `documentation/evidence/frontend_v3_scene_{0..8}.png`
   - `documentation/evidence/impeccable_audit.md`
+
+
+---
+
+## Third-review run summary (§15)
+
+### 1. Done (Completed & Verified)
+- **§15.1 — Single Unified Health Status Rule & Cross-System Consistency:**
+  - Created [config/thresholds.json](config/thresholds.json) (`critical=20.0`, `warning=50.0`, `rul_cap=130`, `status_field="predicted_rul"`) and single classifier [ml/common/health.py](ml/common/health.py) (`classify(predicted_rul, rul_low) -> HealthDecision(status, status_code, uncertainty_flag)`).
+  - Unified FastAPI (`/predict`, `/predict/batch`, `/api/fleet`, `/api/maintenance-plan`), `api/maintenance.py`, Grafana (`build_dashboards.py`), and frontend (`main.ts`) on `predicted_rul` vs `20 / 50`. When `rul_low` crosses a stricter threshold while `predicted_rul` does not, a separate flag (`à surveiller (incertitude)`) is attached without contradicting `status`.
+  - **Root cause of what the user observed (logged per §15.1 #6):**
+    - **Engine 3** (`predicted_rul = 55.58`, `rul_low = 52.45`, `NORMAL`): showed "healthy" in the frontend while the raw Grafana webhook list directly underneath displayed alerts for *other* critical engines without tying each line to its engine. Every frontend alert line now explicitly names its engine (`Moteur 76 — RUL 5.2 — critique`) and clicking it selects that engine.
+    - **Engine 92** (`predicted_rul = 21.97`, `rul_low = 19.75`): previously tagged `CRITICAL` via `rul_low` while Grafana `Critiques` (13) and `argusx-rul-critical` evaluated `predicted_rul < 20`. Now consistently `WARNING` (`▲ MAINTENANCE`) everywhere with `à surveiller (incertitude)`.
+    - **Engine 94** (`predicted_rul = 52.13`, `rul_low = 48.94`): previously tagged `WARNING` via `rul_low` while painted healthy by `predicted_rul`. Now consistently `NORMAL` everywhere with `à surveiller (incertitude)`.
+  - Rebuilt `fastapi` + `consumer` and replayed all `13,096` test cycles (`100/100` engines) so InfluxDB `status` tags match the unified rule.
+  - Added boundary unit tests (`19.99 / 20 / 49.99 / 50`) and live cross-system consistency test in [tests/test_status_consistency.py](tests/test_status_consistency.py) verifying `/api/fleet`, InfluxDB `status` tags, Grafana `q_crit` (13), and Grafana Alertmanager/rule instances all agree identically (`[20, 31, 34, 35, 36, 42, 49, 56, 66, 68, 76, 81, 82]`).
+- **§15.2 — Live Capped RMSE & Official Last-Cycle RMSE:**
+  - Updated `streaming/consumer.py` to store `true_rul_capped = min(true_rul, 130)`, `abs_error_capped`, and `sq_error_capped` alongside uncapped `sq_error`.
+  - Updated Grafana `fleet-health.json` with `"RMSE direct (cap 130)"` (`9.07 cycles`, down from misleading `50.17`) and `"RMSE dernier cycle"` (`10.779 cycles`), matching the official XGBoost RMSE (`10.7704` / `10.79`) within `±0.01` cycles. Verified by `test_last_cycle_live_rmse_matches_official`.
+- **§15.7 — Team Name Spelling & Single Brand Config:**
+  - Added `team: ["Jihane Benzerkane", "Maroua Arbouni"]` and `institution: "ENSAH TDIA2 2026/2027"` to `config/brand.json`, wired into `api/brand.py`, `frontend/src/brand.ts`, `frontend/index.html`, and `documentation/DEFENSE_NOTES.md`.
+  - Added `test_no_misspelled_jihan_anywhere` in `tests/test_brand_consistency.py`.
+- **§15.5 — Multi-Line Fleet Banner:**
+  - Reformatted `"ARGUS-X — Santé de la flotte"` banner with clean bulleted line breaks (`Seuils RUL`, `Plafond RUL`, `Où voir les alertes ?`), readable at 1366 px without scrolling.
+- **§15.4 — "File de maintenance" Table Replacing "Alertes actives":**
+  - Replaced `alertlist` on `fleet-health.json` with a full-width (`w=24, h=14`) `"File de maintenance"` table directly under the KPI stats, showing `Priorité`, `Moteur` (clickable trajectory link), `RUL prédite` (colored), `Intervalle`, `Cycle actuel`, `État`, `Action recommandée`, and `Alerte depuis` (`dateTimeFromNow`). Kept `rul-critical.yml` alert rule driving the FastAPI webhook.
+- **§15.3 — Informative Drift Panels & One-Command Drift Demo:**
+  - Extended `monitoring/drift_loop.py` to write `decision_label`, `window_rows`, and per-sensor Wasserstein scores `score_s2..score_s21` to InfluxDB `drift`.
+  - Added per-sensor Wasserstein bar gauge (threshold `0.8`), `n_drifted` history time series, `Dernier contrôle` (`dateTimeFromNow`), and `Taille fenêtre` to `fleet-health.json`; fixed `Dérive` stat to display `decision_label` cleanly (`0 / 14 — Stable` ↔ `6 / 14 — Dérive détectée`).
+  - Created `scripts/drift_demo.ps1 -Mode offset|gradual|noise|stuck` and `-Reset`, verified full cycle (`0/14` → `6/14` → `0/14`) and captured before/during/after screenshots.
+- **§15.6 — Real CC BY 4.0 Airbus A320 3D Model:**
+  - Downloaded logo-free `A320_nologo.glb` (250 KB, CC BY 4.0) from `https://github.com/amvlab/aircraft-models` into `frontend/public/models/a320.glb`.
+  - Loaded via `GLTFLoader` with `THREE.LoadingManager` driving the real-progress loader, auto-normalized bounding box (`15.6` units), oriented upright (`-X` nose, `+X` tail, `+Y` up), finished in ARGUS-X warm-ivory clearcoat (`#FFF7F2`), aligned with the procedural turbofan cutaway, and credited in `frontend/CREDITS.md` (with all checked URLs) and the on-page footer.
+
+### 2. Skipped / Failed / Blocked
+- None. All §15.1–§15.8 items completed and verified.
+
+### 3. Final Verification Output
+- `python infrastructure/grafana/build_dashboards.py --check` → `OK: 6 generated Grafana files match exactly.`
+- `docker compose ps` → all 9 `d1-pm-*` containers running and healthy.
+- `pytest -q tests` (no ignores) → **`67 passed, 1 skipped, 2 warnings in 101.35s`** (1 skipped = opt-in `RUN_DOCKER_RESTART_TESTS=1`).
+- Playwright check (`console_errors=0`):
+  - Engine 92: `rul=22.0 | status=▲ MAINTENANCE | action=plan within 22 cycles · cycle 150 · à surveiller (incertitude)`
+  - Engine 3: `rul=55.6 | status=● SAIN | action=monitor · cycle 126`
+
+### 4. Commits Produced
+- `6f7d5c7` `fix(status): unify engine health classification on predicted_rul via config/thresholds.json and ml/common/health.py (§15.1)`
+- `bfe1b03` `fix(metrics): store capped truth/sq_error_capped for live RMSE (9.07) and add last-cycle official RMSE (10.78) (§15.2)`
+- `5f46f66` `fix(brand): correct Jihane Benzerkane spelling, move team names to config/brand.json, add regression test (§15.7)`
+- `3c7db84` `feat(grafana): format multi-line fleet banner (§15.5) and replace alertlist with full-width File de maintenance table (§15.4)`
+- `7716420` `feat(drift): add per-sensor Wasserstein Grafana panels, scripts/drift_demo.ps1, and before/during/after screenshots (§15.3)`
+- `d541bf9` `feat(frontend): integrate CC BY 4.0 Airbus A320 GLB model with ARGUS-X palette, LoadingManager, and attribution (§15.6)`
+- `bc45bc7` `fix(visual): render string Dérive stat in Grafana and auto-normalize A320 GLB bounding-box scale`
+- `ec5fe3d` `fix(visual): keep single _value column on Dérive stat and orient A320 GLB upright with nacelle alignment`
+
+### 5. Decisions Taken Without the User
+1. Selected `amvlab/aircraft-models` (`A320_nologo.glb`, 250 KB, CC BY 4.0) over Sketchfab/Poly.pizza/FlightAirMap because it provides an explicit CC BY 4.0 license, zero airline logos, and a clean 250 KB GLB that self-hosts well under the 6 MB budget.
+2. Used `|> keep(columns: ["_value"])` on `q_dr` so Grafana's Stat panel renders `decision_label` (`0 / 14 — Stable` / `6 / 14 — Dérive détectée`) as a single large KPI instead of tiling InfluxDB tag columns.
+
+### 6. Evidence Screenshots
+- **Grafana Drift Before / During / After (§15.3):**
+  - `documentation/evidence/grafana_drift_stable.png`
+  - `documentation/evidence/grafana_drift_drift.png`
+  - `documentation/evidence/grafana_drift_reset.png`
+- **Frontend A320 GLB & Consistency Checks (§15.6 + §15.8):**
+  - `documentation/evidence/frontend_v4_a320_scene_0.png`
+  - `documentation/evidence/frontend_v4_a320_scene_2.png`
+  - `documentation/evidence/frontend_v4_a320_scene_3.png`
+  - `documentation/evidence/frontend_v4_engine_92.png`
+  - `documentation/evidence/frontend_v4_engine_3.png`
