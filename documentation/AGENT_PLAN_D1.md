@@ -54,7 +54,7 @@ Read this whole file before acting. Execute the workstreams in the order given i
 
 | Area | Fact (verified) |
 |---|---|
-| Stack | 8 containers up and healthy in one compose file: mosquitto, kafka (KRaft 3.9.0), influxdb 2.7, grafana (`latest`, currently 13.3.2), mlflow 3.18, fastapi, nodered, consumer. Host ports: MQTT 1884, Node-RED 1881. |
+| Stack | 8 containers up and healthy in one compose file: mosquitto, kafka (KRaft 3.9.0), influxdb 2.7, grafana (`latest`, currently 13.3.2), mlflow 3.18, fastapi, nodered, consumer. Host ports: MQTT 1884, Node-RED 1881. *(Update after A4: MQTT is now TLS-only on 8883 with ACLs; 1884 is gone.)* |
 | Flow | replay → Mosquitto `turbofan/raw/<id>` → Node-RED validate → HTTP POST to FastAPI `/telemetry/publish` → Kafka `turbofan-telemetry` (key = engine_id, 3 partitions) → consumer (event-time buffer) → FastAPI `/predict` → InfluxDB `engine_health` → Grafana. |
 | Served model | `/health` → `model_type: xgboost`, `rul_cap: 130`, `source: local:/app/models/xgboost/final_ensemble`. It is loaded from disk, **not from MLflow**. |
 | MLflow registry | `fd001_rul_lstm@production` → v5 (LSTM). `fd001_xgboost` v1 has no alias. `fd001_lstm_study` v1. **The registry champion ≠ the served model.** The subject asks to version the models in MLflow and serve the best one. |
@@ -78,7 +78,7 @@ Read this whole file before acting. Execute the workstreams in the order given i
 
 ### A1. Node-RED as a real validation gate (Consignes: "Validation, règles")
 - File: `infrastructure/nodered/flows.json`, function node "Validate schema and sensor bounds".
-- **Design choice:** replace `abs > 10000` with **per-sensor plausible ranges**. Each range is the training minimum and maximum widened by 10 % of the range. Compute them once with `infrastructure/nodered/compute_bounds.py` (training engines only) and embed the result in the node as a constant.
+- **Design choice:** replace `abs > 10000` with **per-sensor plausible ranges**. Each range is the training minimum and maximum widened by **1× the range on each side** (`[min − range, max + range]`). Do NOT use a 10 % margin: it rejects 39 % of the `--drift` rows (+2.5σ on s4, s7, s11, s12, s15), so Node-RED would silently filter out the drift that Evidently must detect. With 1× the range: clean test 0 % rejected, drift +2.5σ and +4σ 0 % rejected, `s4 = 9999` still rejected. Node-RED rejects only *impossible or corrupt* values; *plausible but shifted* values are drift and must pass through. Add a unit test that replays the drift transform over `test_FD001.txt` and asserts 0 % rejection. Compute them once with `infrastructure/nodered/compute_bounds.py` (training engines only) and embed the result in the node as a constant.
 - On rejection, call `node.warn(reason)` and route the message to the "Rejected" debug output.
 - **Accept:** an integration test publishes a message with `s4 = 9999` and finds no Kafka record and no InfluxDB point for that cycle, while a valid message still goes through. Add it to `tests/test_infrastructure_integration.py`.
 

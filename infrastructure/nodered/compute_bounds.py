@@ -1,6 +1,6 @@
 """Compute per-sensor plausible bounds from NASA FD001 training data only.
 
-Bounds are [min - 0.1 * (max - min), max + 0.1 * (max - min)] for each of the 14 useful sensors.
+Bounds are [min - 1.0 * (max - min), max + 1.0 * (max - min)] for each of the 14 useful sensors.
 Never reads test_FD001.txt or RUL_FD001.txt.
 """
 
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TRAIN = ROOT / "data" / "train_FD001.txt"
 
 
-def compute_bounds(train_path: str | Path = DEFAULT_TRAIN, margin: float = 0.10) -> dict[str, list[float]]:
+def compute_bounds(train_path: str | Path = DEFAULT_TRAIN, margin: float = 1.0) -> dict[str, list[float]]:
     """Return {sensor: [low, high]} computed strictly from training rows."""
     df = load_cmapss(train_path)
     bounds: dict[str, list[float]] = {}
@@ -39,7 +39,7 @@ def format_js_const(bounds: dict[str, list[float]]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", default=str(DEFAULT_TRAIN))
-    parser.add_argument("--margin", type=float, default=0.10)
+    parser.add_argument("--margin", type=float, default=1.0)
     parser.add_argument("--format", choices=["json", "js"], default="json")
     args = parser.parse_args()
     bounds = compute_bounds(args.train, margin=args.margin)

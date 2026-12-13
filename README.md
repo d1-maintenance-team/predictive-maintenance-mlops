@@ -1,4 +1,4 @@
-﻿# FD001 predictive maintenance
+# FD001 predictive maintenance
 
 Local MQTT, Node-RED, Kafka KRaft, FastAPI, InfluxDB, Grafana and MLflow pipeline for remaining useful life in cycles.
 

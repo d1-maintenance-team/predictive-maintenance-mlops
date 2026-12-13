@@ -48,3 +48,10 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
   - `mosquitto` and `nodered` healthy; Mosquitto logs confirm `Client nodered-fd001 negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384` and Node-RED connected to `mqtts://mosquitto:8883`.
   - `python -m simulator.replay_mqtt --engines 31 --rate 10 --limit 5` → published 5 cycles over TLS 8883.
   - `pytest -q tests/test_infrastructure_integration.py` → `6 passed, 1 skipped` (34.51s): anonymous TLS refused, non-TLS on 8883 refused, `health` ACL violation denied, and full MQTT → Node-RED → Kafka → Consumer → FastAPI → InfluxDB → Grafana → MLflow pipeline verified over TLS.
+
+## A1 Fix (1× Range Margin) & Infrastructure README Update
+
+- **Updated:** `infrastructure/nodered/compute_bounds.py` (`margin=1.0`, `[min - range, max + range]`), regenerated `BOUNDS` in `infrastructure/nodered/flows.json`, and restarted `nodered`.
+- **Created:** `tests/test_nodered_bounds.py` asserting `flows.json` matches `compute_bounds(margin=1.0)`, 0% of `test_FD001.txt` rows rejected clean or under `--drift` (`+2.5σ` and `+4.0σ`), and `s4=9999.0` rejected.
+- **Updated:** `infrastructure/README.md` for TLS-only port `8883`, `make_certs.sh`, MQTT users/ACLs (`replay`, `nodered`, `health`), and new `.env` keys.
+- **Accept check:** `pytest -q tests/test_nodered_bounds.py tests/test_infrastructure_integration.py -k nodered` → `3 passed` (7.80s).
