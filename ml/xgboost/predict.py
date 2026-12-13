@@ -127,6 +127,42 @@ class XGBoostInferenceBundle:
     def predict_from_dataframe(self, window_df: pd.DataFrame) -> float:
         return self.predict_with_uncertainty(window_df)[0]
 
+    def explain_from_dataframe(self, window_df: pd.DataFrame, top_k: int = 3) -> list[dict[str, object]]:
+        """Aggregate built-in XGBoost TreeSHAP contributions per raw sensor (F3)."""
+        import re
+        import xgboost as xgb
+        from ml.common.sensors import describe_sensor
+
+        frame = _normalize_raw_frame(window_df)
+        preprocessors = getattr(self, "preprocessors", None) or [XGBoostPreprocessor(mode="raw")] * len(self.models)
+        sensor_totals: dict[str, float] = {}
+        for model, prep in zip(self.models, preprocessors):
+            prepped = prep.transform(frame.loc[:, RAW_COLUMNS])
+            engineered = make_features(prepped, feature_config=self.feature_config)
+            final = engineered.sort_values("cycle").tail(1)
+            X = feature_matrix(final, feature_config=self.feature_config)
+            cols = list(X.columns)
+            dmat = xgb.DMatrix(X.to_numpy(dtype=np.float32), feature_names=cols)
+            contribs = model.get_booster().predict(dmat, pred_contribs=True)[0, :-1]
+            for col, val in zip(cols, contribs):
+                m = re.match(r"^(s\d+)(?:_|$)", str(col))
+                if m:
+                    sid = m.group(1)
+                    sensor_totals[sid] = sensor_totals.get(sid, 0.0) + float(val) / len(self.models)
+
+        ranked = sorted(sensor_totals.items(), key=lambda kv: abs(kv[1]), reverse=True)[:top_k]
+        out = []
+        for sid, eff in ranked:
+            meta = describe_sensor(sid)
+            out.append({
+                "sensor": sid,
+                "effect": round(float(eff), 2),
+                "name": meta["name"],
+                "unit": meta["unit"],
+                "description": meta["description"],
+            })
+        return out
+
     def predict_trajectory_with_uncertainty(
         self, window_df: pd.DataFrame, target_cycles: list[int]
     ) -> dict[int, tuple[float, float, float]]:

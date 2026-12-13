@@ -151,3 +151,10 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **F2 (Prediction Uncertainty):** Added `predict_with_uncertainty` and `predict_trajectory_with_uncertainty` (`mean ± 1.645 * std` clipped to `[0, cap]`) in `ml/xgboost/predict.py`, exposed `rul_low` / `rul_high` in FastAPI `/predict` and `/predict/trajectory`, switched status classification conservatively to `rul_low`, and wrote uncertainty bounds to InfluxDB & Grafana.
 - **F7 (Maintenance Decision Layer):** Added `api/maintenance.py` (`recommend_action` + `build_maintenance_plan`) and `GET /api/maintenance-plan` sharing B4 thresholds (`inspect now` < 20, `plan within X cycles` < 50, `monitor` >= 50).
 - **Verification:** `tests/test_workstream_f_core.py` + full suite → `48 passed, 1 skipped, 2 warnings in 94.72s`; `build_dashboards.py --check` OK.
+
+## Workstream F — Explanations, Demo Automation, CI & Defense Docs (F3, F10, F11, F12)
+- **F3 (Prediction Explanations):** Added `ml/common/sensors.py` (single source of physical metadata for all 14 useful sensors), XGBoost built-in TreeSHAP `explain_from_dataframe()` in `ml/xgboost/predict.py`, and `POST /predict?explain=true` returning top-3 sensor contributions in `api/main.py`.
+- **F10 (One-command Demo / Reset / Backup):** Added `scripts/demo.ps1`, `scripts/reset_demo.ps1` (InfluxDB delete API only; never `down -v`), and `scripts/backup.ps1` (exports to gitignored `backups/`).
+- **F11 (Free CI):** Added `.github/workflows/ci.yml` and `requirements-dev.txt` (ruff, `build_dashboards.py --check`, `docker compose config --quiet`, unit tests; committed locally only).
+- **F12 (Defense Notes):** Added `documentation/DEFENSE_NOTES.md` (15 defense Q&As grounded strictly in this repository's code and artifacts).
+- **Verification:** Full suite `49 passed, 1 skipped, 2 warnings in 88.10s`.

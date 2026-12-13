@@ -1,0 +1,29 @@
+name: CycleLeft CI
+
+on:
+  push:
+    branches: [main, feature/*]
+  pull_request:
+
+jobs:
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -r requirements-dev.txt
+      - name: Lint with ruff
+        run: ruff check api evaluation infrastructure/grafana/build_dashboards.py ml/lstm/v7.py monitoring streaming
+      - name: Verify Grafana dashboard generator
+        run: python infrastructure/grafana/build_dashboards.py --check
+      - name: Validate docker-compose.yml with dummy .env
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+      - name: Run unit tests (no Docker stack)
+        run: |
+          pytest -q tests/test_grafana_dashboards.py tests/test_lstm_v7.py tests/test_workstream_f_core.py tests/test_nodered_bounds.py tests/test_drift_detection.py

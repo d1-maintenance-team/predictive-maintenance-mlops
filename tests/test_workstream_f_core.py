@@ -62,3 +62,26 @@ def test_f1_monitoring_truth_table_and_point_fields() -> None:
         truth_table=truth,
     )
     assert "true_rul=" not in pt_train.to_line_protocol()
+
+
+def test_f3_sensor_metadata_and_xgboost_explain() -> None:
+    from pathlib import Path
+    from ml.common.cmapss import load_cmapss
+    from ml.common.labels import USEFUL_SENSORS
+    from ml.common.sensors import SENSOR_METADATA, describe_sensor
+    from ml.xgboost.predict import XGBoostInferenceBundle
+
+    assert set(USEFUL_SENSORS) == set(SENSOR_METADATA.keys())
+    assert describe_sensor("s11")["unit"] == "psia"
+
+    bundle_path = Path("models/xgboost/final_ensemble")
+    if not bundle_path.exists():
+        return
+    bundle = XGBoostInferenceBundle(model_path=bundle_path)
+    df = load_cmapss("data/train_FD001.txt")
+    e1 = df[df["engine_id"] == 1].head(45).copy()
+    mean, lo, hi = bundle.predict_with_uncertainty(e1)
+    assert 0.0 <= lo <= mean <= hi <= float(bundle.config["rul_cap"])
+    factors = bundle.explain_from_dataframe(e1, top_k=3)
+    assert len(factors) == 3
+    assert all(f["sensor"] in SENSOR_METADATA and isinstance(f["effect"], float) for f in factors)

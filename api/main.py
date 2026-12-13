@@ -196,6 +196,7 @@ class PredictResponse(BaseModel):
     status: Literal["NORMAL", "WARNING", "CRITICAL"]
     status_code: int
     recommended_action: str = "monitor"
+    top_factors: list[dict[str, Any]] | None = None
     latency_ms: float
     model_type: str
     model_version: str
@@ -282,7 +283,7 @@ def metrics() -> dict:
 
 
 @app.post("/predict", response_model=PredictResponse)
-def predict(req: PredictRequest) -> PredictResponse:
+def predict(req: PredictRequest, explain: bool = False) -> PredictResponse:
     t0 = time.perf_counter()
     try:
         bundle = get_bundle()
@@ -306,6 +307,7 @@ def predict(req: PredictRequest) -> PredictResponse:
         else:
             rul = bundle.predict_from_dataframe(df)
             rul_low, rul_high = None, None
+        top_factors = bundle.explain_from_dataframe(df) if (explain and hasattr(bundle, "explain_from_dataframe")) else None
         model_type = str(bundle.config.get("model_type", "lstm"))
 
     effective_rul = rul_low if rul_low is not None else rul
@@ -331,6 +333,7 @@ def predict(req: PredictRequest) -> PredictResponse:
         status=status,
         status_code=status_code,
         recommended_action=action,
+        top_factors=top_factors,
         latency_ms=latency_ms,
         model_type=model_type,
         model_version=str(bundle.config.get("model_version", model_type)),
