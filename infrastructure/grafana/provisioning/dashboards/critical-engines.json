@@ -1,0 +1,193 @@
+{
+  "uid": "critical-engines",
+  "title": "ARGUS-X — Moteurs critiques",
+  "description": "GENERATED — edit infrastructure/grafana/build_dashboards.py",
+  "schemaVersion": 39,
+  "version": 1,
+  "style": "dark",
+  "editable": true,
+  "refresh": "5s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "tags": [
+    "argus-x",
+    "fd001",
+    "critical"
+  ],
+  "links": [
+    {
+      "title": "Retour Santé de la flotte",
+      "type": "link",
+      "url": "/d/fleet-health",
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "dataset",
+        "label": "Jeu de données",
+        "type": "custom",
+        "query": "test,train",
+        "current": {
+          "selected": true,
+          "text": "test",
+          "value": "test"
+        },
+        "options": [
+          {
+            "text": "test",
+            "value": "test",
+            "selected": true
+          },
+          {
+            "text": "train",
+            "value": "train",
+            "selected": false
+          }
+        ],
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Moteurs critiques (RUL < 20 cycles)",
+      "description": "Vue dédiée des moteurs critiques avec cycle courant, RUL, bande d'incertitude et action recommandée.",
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> filter(fn: (r) => r.predicted_rul < 20.0) |> map(fn: (r) => ({engine_id: r.engine_id, cycle: r.cycle, predicted_rul: r.predicted_rul, rul_low: r.rul_low, rul_high: r.rul_high, status: r.status, action: \"Inspecter\", _time: r._time})) |> sort(columns: [\"predicted_rul\"])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "En attente de données — lancez le replay"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "predicted_rul"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "cycles"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 20
+                    },
+                    {
+                      "color": "green",
+                      "value": 50
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "CRITICAL": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "WARNING": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "NORMAL": {
+                        "color": "green",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engine_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Voir trajectoire moteur ${__value.raw}",
+                    "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "predicted_rul",
+            "desc": false
+          }
+        ],
+        "footer": {
+          "enablePagination": true
+        }
+      }
+    }
+  ]
+}

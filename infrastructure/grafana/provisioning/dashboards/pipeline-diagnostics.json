@@ -1,9 +1,9 @@
 {
   "uid": "pipeline-diagnostics",
-  "title": "CycleLeft — Diagnostics du pipeline",
+  "title": "ARGUS-X — Diagnostics du pipeline",
   "description": "GENERATED — edit infrastructure/grafana/build_dashboards.py",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "style": "dark",
   "editable": true,
   "refresh": "10s",
@@ -12,7 +12,7 @@
     "to": "now"
   },
   "tags": [
-    "cycleleft",
+    "argus-x",
     "fd001",
     "diagnostics"
   ],

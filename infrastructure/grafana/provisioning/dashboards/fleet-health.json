@@ -1,9 +1,9 @@
 {
   "uid": "fleet-health",
-  "title": "CycleLeft — Santé de la flotte",
+  "title": "ARGUS-X — Santé de la flotte",
   "description": "GENERATED — edit infrastructure/grafana/build_dashboards.py",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "style": "dark",
   "editable": true,
   "refresh": "5s",
@@ -12,11 +12,17 @@
     "to": "now"
   },
   "tags": [
-    "cycleleft",
+    "argus-x",
     "fd001",
     "fleet"
   ],
   "links": [
+    {
+      "title": "Moteurs critiques",
+      "type": "link",
+      "url": "/d/critical-engines",
+      "icon": "exclamation-triangle"
+    },
     {
       "title": "Diagnostics du pipeline",
       "type": "link",
@@ -92,6 +98,13 @@
         "enable": true,
         "iconColor": "green",
         "query": "from(bucket: \"engine-metrics\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"drift\" and r._field == \"promoted\" and r._value == 1)"
+      },
+      {
+        "name": "Alertes RUL critique",
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "iconColor": "red",
+        "type": "alert"
       }
     ]
   },
@@ -99,29 +112,29 @@
     {
       "id": 1,
       "type": "text",
-      "title": "CycleLeft — Santé de la flotte",
-      "description": "Légende des seuils de santé RUL.",
+      "title": "ARGUS-X — Santé de la flotte",
+      "description": "Légende des seuils RUL, plafond 130 et localisation des alertes.",
       "gridPos": {
-        "h": 3,
+        "h": 4,
         "w": 24,
         "x": 0,
         "y": 0
       },
       "options": {
         "mode": "markdown",
-        "content": "**Chaque ligne correspond à un moteur.** RUL = cycles restants avant panne. **Vert** = sain (>= 50) · **Orange** = planifier maintenance (20–50) · **Rouge** = critique (< 20)."
+        "content": "**ARGUS-X** — *See Everything. Anticipate Failure.* · **Vert** = sain (>= 50 cycles) · **Orange** = surveiller (20–50) · **Rouge** = critique (< 20). Plafond RUL = 130 cycles · RMSE officielle (dernier cycle) : **10.79 cycles**. **Où voir les alertes ?** 1) panneau *Alertes actives* ci-dessous · 2) *Grafana › Alerting* (`/alerting/list`) · 3) Webhook FastAPI `/alerts`."
       }
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Moteurs surveillés",
-      "description": "Nombre de moteurs distincts ayant au moins une prédiction.",
+      "title": "Flotte",
+      "description": "Nombre total de moteurs distincts ayant au moins une prédiction.",
       "gridPos": {
         "h": 4,
-        "w": 5,
+        "w": 4,
         "x": 0,
-        "y": 3
+        "y": 4
       },
       "datasource": {
         "type": "influxdb",
@@ -133,7 +146,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> keep(columns: [\"engine_id\"]) |> distinct(column: \"engine_id\") |> count()",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> keep(columns: [\"engine_id\"]) |> group() |> distinct(column: \"engine_id\") |> count()",
           "refId": "A"
         }
       ],
@@ -168,13 +181,13 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Moteurs critiques",
-      "description": "Nombre de moteurs dont la dernière RUL est inférieure à 20 cycles.",
+      "title": "Critiques",
+      "description": "Moteurs dont la RUL est inférieure à 20 cycles. Cliquer pour ouvrir la vue dédiée.",
       "gridPos": {
         "h": 4,
         "w": 5,
-        "x": 5,
-        "y": 3
+        "x": 4,
+        "y": 4
       },
       "datasource": {
         "type": "influxdb",
@@ -206,7 +219,13 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "Voir les moteurs critiques",
+              "url": "/d/critical-engines?var-dataset=${dataset}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -225,13 +244,13 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "RUL la plus basse",
-      "description": "Plus faible RUL prédite actuellement sur la flotte sélectionnée.",
+      "title": "RUL min",
+      "description": "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.",
       "gridPos": {
         "h": 4,
         "w": 5,
-        "x": 10,
-        "y": 3
+        "x": 9,
+        "y": 4
       },
       "datasource": {
         "type": "influxdb",
@@ -249,7 +268,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "cycles",
           "noValue": "En attente de données — lancez le replay",
           "thresholds": {
             "mode": "absolute",
@@ -267,7 +286,13 @@
                 "value": 50
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "Ouvrir les moteurs critiques",
+              "url": "/d/critical-engines?var-dataset=${dataset}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -286,13 +311,13 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Dérive (capteurs / 14)",
-      "description": "Nombre de capteurs en dérive sur 14 mesuré par Evidently.",
+      "title": "Dérive",
+      "description": "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.",
       "gridPos": {
         "h": 4,
         "w": 5,
-        "x": 15,
-        "y": 3
+        "x": 14,
+        "y": 4
       },
       "datasource": {
         "type": "influxdb",
@@ -304,7 +329,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"drift\" and r._field == \"n_drifted\") |> last()",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"drift\" and r._field == \"n_drifted\") |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
           "refId": "A"
         }
       ],
@@ -328,13 +353,55 @@
                 "value": 5
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "Voir le détail",
+              "url": "/d/pipeline-diagnostics"
+            }
+          ],
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "0 / 14 — Stable",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": 1,
+                "to": 4,
+                "result": {
+                  "text": "Stable (< 30%)",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": 5,
+                "to": 14,
+                "result": {
+                  "text": "Dérive détectée",
+                  "color": "red",
+                  "index": 2
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -347,13 +414,13 @@
     {
       "id": 9,
       "type": "stat",
-      "title": "RMSE en direct (test)",
-      "description": "RMSE en direct calculée uniquement à des fins de suivi (F1, vérité terrain jamais transmise au modèle).",
+      "title": "RMSE direct",
+      "description": "RMSE en direct sur tous les cycles rejoués (vérité terrain RUL_FD001 uniquement pour suivi, jamais envoyée au modèle). RMSE officielle dernier cycle : 10.79 cycles.",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 20,
-        "y": 3
+        "w": 5,
+        "x": 19,
+        "y": 4
       },
       "datasource": {
         "type": "influxdb",
@@ -371,7 +438,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "cycles",
           "noValue": "En attente de données — lancez le replay",
           "thresholds": {
             "mode": "absolute",
@@ -409,12 +476,12 @@
       "id": 6,
       "type": "xychart",
       "title": "RUL prédite vs réelle selon le cycle",
-      "description": "Évolution de la RUL prédite, bande d'incertitude (F2) et vérité terrain (F1) selon le cycle.",
+      "description": "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1).",
       "gridPos": {
         "h": 10,
-        "w": 15,
+        "w": 14,
         "x": 0,
-        "y": 7
+        "y": 8
       },
       "datasource": {
         "type": "influxdb",
@@ -432,7 +499,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "cycles",
           "noValue": "En attente de données — lancez le replay",
           "min": 0,
           "max": 130,
@@ -497,13 +564,13 @@
     {
       "id": 7,
       "type": "bargauge",
-      "title": "Dernière RUL par moteur",
-      "description": "Dernière RUL prédite triée par urgence croissante.",
+      "title": "20 moteurs les plus urgents (plafond 130)",
+      "description": "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain.",
       "gridPos": {
         "h": 10,
-        "w": 9,
-        "x": 15,
-        "y": 7
+        "w": 10,
+        "x": 14,
+        "y": 8
       },
       "datasource": {
         "type": "influxdb",
@@ -515,13 +582,13 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> keep(columns: [\"engine_id\", \"_value\"]) |> group() |> sort(columns: [\"_value\"])",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> group() |> sort(columns: [\"_value\"]) |> limit(n: 20) |> map(fn: (r) => ({Moteur: \"Moteur \" + r.engine_id, _value: r._value}))",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "cycles",
           "min": 0,
           "max": 130,
           "noValue": "En attente de données — lancez le replay",
@@ -552,21 +619,22 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
-          "values": false
-        }
+          "fields": "/^_value$/",
+          "values": true
+        },
+        "showUnfilled": true
       }
     },
     {
       "id": 8,
       "type": "table",
       "title": "File de maintenance",
-      "description": "Moteurs triés par RUL croissante avec bande d'incertitude (F2), cycle, statut et version du modèle.",
+      "description": "Moteurs triés par RUL croissante (plafond 130 = sain). Cliquer sur un engine_id pour isoler sa trajectoire.",
       "gridPos": {
         "h": 9,
-        "w": 24,
+        "w": 16,
         "x": 0,
-        "y": 17
+        "y": 18
       },
       "datasource": {
         "type": "influxdb",
@@ -593,6 +661,10 @@
               "options": "predicted_rul"
             },
             "properties": [
+              {
+                "id": "unit",
+                "value": "cycles"
+              },
               {
                 "id": "thresholds",
                 "value": {
@@ -656,6 +728,23 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engine_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Voir trajectoire moteur ${__value.raw}",
+                    "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
           }
         ]
       },
@@ -665,7 +754,41 @@
             "displayName": "predicted_rul",
             "desc": false
           }
-        ]
+        ],
+        "footer": {
+          "enablePagination": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "alertlist",
+      "title": "Alertes actives",
+      "description": "Alertes Grafana actuellement actives (Firing / Pending), groupées par moteur.",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 18
+      },
+      "options": {
+        "alertInstanceLabelFilter": "",
+        "alertName": "",
+        "dashboardAlerts": false,
+        "groupBy": [
+          "engine_id"
+        ],
+        "groupMode": "default",
+        "maxItems": 20,
+        "sortOrder": 1,
+        "stateFilter": {
+          "error": true,
+          "firing": true,
+          "noData": false,
+          "normal": false,
+          "pending": true
+        },
+        "viewMode": "list"
       }
     }
   ]

@@ -5,11 +5,11 @@ deleteRules:
     uid: fd001-rul-below-25
 groups:
   - orgId: 1
-    name: cycleleft-engine-rul
-    folder: CycleLeft
+    name: argusx-engine-rul
+    folder: ARGUS-X
     interval: 1m
     rules:
-      - uid: cycleleft-rul-critical
+      - uid: argusx-rul-critical
         title: RUL critique inférieure à 20 cycles
         condition: C
         for: 2m

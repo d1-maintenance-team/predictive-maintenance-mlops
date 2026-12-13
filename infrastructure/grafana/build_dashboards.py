@@ -1,4 +1,4 @@
-"""Generate CycleLeft Grafana dashboards and alerting provisioning files (stdlib only)."""
+"""Generate ARGUS-X Grafana dashboards and alerting provisioning files (stdlib only)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from api.brand import PROJECT_NAME, PROJECT_SLOGAN  # noqa: E402
+
 PROV_DIR = ROOT / "infrastructure" / "grafana" / "provisioning"
 DASH_DIR, ALERT_DIR = PROV_DIR / "dashboards", PROV_DIR / "alerting"
 
@@ -52,11 +57,20 @@ def text(pid: int, title: str, content: str, pos: dict, desc: str) -> dict:
     return {"id": pid, "type": "text", "title": title, "description": desc, "gridPos": pos, "options": {"mode": "markdown", "content": content}}
 
 
-def stat(pid: int, title: str, query: str, unit: str, thresh: dict, pos: dict, desc: str, *, color_mode: str = "value", graph_mode: str = "none") -> dict:
+def stat(
+    pid: int, title: str, query: str, unit: str, thresh: dict, pos: dict, desc: str, *,
+    color_mode: str = "value", graph_mode: str = "none", links: list[dict] | None = None,
+    mappings: list[dict] | None = None,
+) -> dict:
+    defaults: dict = {"unit": unit, "noValue": NO_VALUE, "thresholds": thresh}
+    if links:
+        defaults["links"] = links
+    if mappings:
+        defaults["mappings"] = mappings
     return {
         "id": pid, "type": "stat", "title": title, "description": desc, "gridPos": pos,
         "datasource": DS_REF, "targets": _flux(query),
-        "fieldConfig": {"defaults": {"unit": unit, "noValue": NO_VALUE, "thresholds": thresh}, "overrides": []},
+        "fieldConfig": {"defaults": defaults, "overrides": []},
         "options": {"colorMode": color_mode, "graphMode": graph_mode, "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
     }
 
@@ -65,7 +79,7 @@ def xy(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, desc: 
     return {
         "id": pid, "type": "xychart", "title": title, "description": desc, "gridPos": pos,
         "datasource": DS_REF, "targets": _flux(query),
-        "fieldConfig": {"defaults": {"unit": "short", "noValue": NO_VALUE, "min": 0, "max": RUL_CAP, "color": {"mode": "palette-classic"}, "thresholds": _rul_thresh(crit, warn), "custom": {"show": "lines", "lineWidth": 2, "pointSize": {"fixed": 3}, "thresholdsStyle": {"mode": "area"}}}, "overrides": []},
+        "fieldConfig": {"defaults": {"unit": "cycles", "noValue": NO_VALUE, "min": 0, "max": RUL_CAP, "color": {"mode": "palette-classic"}, "thresholds": _rul_thresh(crit, warn), "custom": {"show": "lines", "lineWidth": 2, "pointSize": {"fixed": 3}, "thresholdsStyle": {"mode": "area"}}}, "overrides": []},
         "options": {"mapping": "auto", "series": [{"x": {"matcher": {"id": "byName", "options": "cycle"}}, "y": {"matcher": {"id": "byName", "options": "predicted_rul"}}}], "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True}},
     }
 
@@ -74,23 +88,36 @@ def bargauge(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, 
     return {
         "id": pid, "type": "bargauge", "title": title, "description": desc, "gridPos": pos,
         "datasource": DS_REF, "targets": _flux(query),
-        "fieldConfig": {"defaults": {"unit": "short", "min": 0, "max": RUL_CAP, "noValue": NO_VALUE, "thresholds": _rul_thresh(crit, warn)}, "overrides": []},
-        "options": {"orientation": "horizontal", "displayMode": "gradient", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
+        "fieldConfig": {
+            "defaults": {"unit": "cycles", "min": 0, "max": RUL_CAP, "noValue": NO_VALUE, "thresholds": _rul_thresh(crit, warn)},
+            "overrides": [],
+        },
+        "options": {"orientation": "horizontal", "displayMode": "gradient", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^_value$/", "values": True}, "showUnfilled": True},
     }
 
 
-def table(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, desc: str) -> dict:
+def table(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, desc: str, *, link_engine: bool = True) -> dict:
+    overrides = [
+        {"matcher": {"id": "byName", "options": "predicted_rul"}, "properties": [{"id": "unit", "value": "cycles"}, {"id": "thresholds", "value": _rul_thresh(crit, warn)}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+        {"matcher": {"id": "byName", "options": "status"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"CRITICAL": {"color": "red", "index": 0}, "WARNING": {"color": "orange", "index": 1}, "NORMAL": {"color": "green", "index": 2}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-background"}}]},
+    ]
+    if link_engine:
+        overrides.append({
+            "matcher": {"id": "byName", "options": "engine_id"},
+            "properties": [{"id": "links", "value": [{"title": "Voir trajectoire moteur ${__value.raw}", "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"}]}],
+        })
     return {
         "id": pid, "type": "table", "title": title, "description": desc, "gridPos": pos,
         "datasource": DS_REF, "targets": _flux(query),
-        "fieldConfig": {
-            "defaults": {"noValue": NO_VALUE},
-            "overrides": [
-                {"matcher": {"id": "byName", "options": "predicted_rul"}, "properties": [{"id": "thresholds", "value": _rul_thresh(crit, warn)}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
-                {"matcher": {"id": "byName", "options": "status"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"CRITICAL": {"color": "red", "index": 0}, "WARNING": {"color": "orange", "index": 1}, "NORMAL": {"color": "green", "index": 2}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-background"}}]},
-            ],
-        },
-        "options": {"sortBy": [{"displayName": "predicted_rul", "desc": False}]},
+        "fieldConfig": {"defaults": {"noValue": NO_VALUE}, "overrides": overrides},
+        "options": {"sortBy": [{"displayName": "predicted_rul", "desc": False}], "footer": {"enablePagination": True}},
+    }
+
+
+def alertlist(pid: int, title: str, pos: dict, desc: str) -> dict:
+    return {
+        "id": pid, "type": "alertlist", "title": title, "description": desc, "gridPos": pos,
+        "options": {"alertInstanceLabelFilter": "", "alertName": "", "dashboardAlerts": False, "groupBy": ["engine_id"], "groupMode": "default", "maxItems": 20, "sortOrder": 1, "stateFilter": {"error": True, "firing": True, "noData": False, "normal": False, "pending": True}, "viewMode": "list"},
     }
 
 
@@ -116,36 +143,75 @@ def _variables(engine_ids: list[int]) -> list[dict]:
 
 def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     ef = 'r._measurement == "engine_health" and r.dataset == "${dataset}" and r.engine_id =~ /^(${engine_id:pipe})$/'
-    q_mon = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> keep(columns: ["engine_id"]) |> distinct(column: "engine_id") |> count()'
+    q_mon = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> keep(columns: ["engine_id"]) |> group() |> distinct(column: "engine_id") |> count()'
     q_crit = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> filter(fn: (r) => r._value < {crit}.0) |> count()'
     q_low = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> min()'
-    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> last()'
+    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last()'
     q_rmse = f'import "math"\nfrom(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "sq_error") |> group() |> mean() |> map(fn: (r) => ({{r with _value: math.sqrt(x: r._value)}}))'
     q_xy = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "true_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["cycle"]) |> keep(columns: ["engine_id", "cycle", "predicted_rul", "true_rul", "rul_low", "rul_high"])'
-    q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> keep(columns: ["engine_id", "_value"]) |> group() |> sort(columns: ["_value"])'
+    q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> sort(columns: ["_value"]) |> limit(n: 20) |> map(fn: (r) => ({{Moteur: "Moteur " + r.engine_id, _value: r._value}}))'
     q_tbl = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") |> group() |> keep(columns: ["engine_id", "cycle", "predicted_rul", "rul_low", "rul_high", "status", "model_version"]) |> sort(columns: ["predicted_rul"])'
+
+    drift_mappings = [
+        {"type": "value", "options": {"0": {"text": "0 / 14 — Stable", "color": "green", "index": 0}}},
+        {"type": "range", "options": {"from": 1, "to": 4, "result": {"text": "Stable (< 30%)", "color": "green", "index": 1}}},
+        {"type": "range", "options": {"from": 5, "to": 14, "result": {"text": "Dérive détectée", "color": "red", "index": 2}}},
+    ]
+    banner = (
+        f"**{PROJECT_NAME}** — *{PROJECT_SLOGAN}* · **Vert** = sain (>= {warn} cycles) · **Orange** = surveiller ({crit}–{warn}) · **Rouge** = critique (< {crit}). "
+        f"Plafond RUL = {RUL_CAP} cycles · RMSE officielle (dernier cycle) : **10.79 cycles**. "
+        f"**Où voir les alertes ?** 1) panneau *Alertes actives* ci-dessous · 2) *Grafana › Alerting* (`/alerting/list`) · 3) Webhook FastAPI `/alerts`."
+    )
     panels = [
-        text(1, "CycleLeft — Santé de la flotte", f"**Chaque ligne correspond à un moteur.** RUL = cycles restants avant panne. **Vert** = sain (>= {warn}) · **Orange** = planifier maintenance ({crit}–{warn}) · **Rouge** = critique (< {crit}).", {"h": 3, "w": 24, "x": 0, "y": 0}, "Légende des seuils de santé RUL."),
-        stat(2, "Moteurs surveillés", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 5, "x": 0, "y": 3}, "Nombre de moteurs distincts ayant au moins une prédiction."),
-        stat(3, "Moteurs critiques", q_crit, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "red", "value": 1}]}, {"h": 4, "w": 5, "x": 5, "y": 3}, f"Nombre de moteurs dont la dernière RUL est inférieure à {crit} cycles.", color_mode="background"),
-        stat(4, "RUL la plus basse", q_low, "short", _rul_thresh(crit, warn), {"h": 4, "w": 5, "x": 10, "y": 3}, "Plus faible RUL prédite actuellement sur la flotte sélectionnée."),
-        stat(5, "Dérive (capteurs / 14)", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 5, "x": 15, "y": 3}, "Nombre de capteurs en dérive sur 14 mesuré par Evidently.", graph_mode="area"),
-        stat(9, "RMSE en direct (test)", q_rmse, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 4, "x": 20, "y": 3}, "RMSE en direct calculée uniquement à des fins de suivi (F1, vérité terrain jamais transmise au modèle)."),
-        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 15, "x": 0, "y": 7}, "Évolution de la RUL prédite, bande d'incertitude (F2) et vérité terrain (F1) selon le cycle."),
-        bargauge(7, "Dernière RUL par moteur", q_bar, crit, warn, {"h": 10, "w": 9, "x": 15, "y": 7}, "Dernière RUL prédite triée par urgence croissante."),
-        table(8, "File de maintenance", q_tbl, crit, warn, {"h": 9, "w": 24, "x": 0, "y": 17}, "Moteurs triés par RUL croissante avec bande d'incertitude (F2), cycle, statut et version du modèle."),
+        text(1, f"{PROJECT_NAME} — Santé de la flotte", banner, {"h": 4, "w": 24, "x": 0, "y": 0}, "Légende des seuils RUL, plafond 130 et localisation des alertes."),
+        stat(2, "Flotte", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 0, "y": 4}, "Nombre total de moteurs distincts ayant au moins une prédiction."),
+        stat(3, "Critiques", q_crit, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "red", "value": 1}]}, {"h": 4, "w": 5, "x": 4, "y": 4}, f"Moteurs dont la RUL est inférieure à {crit} cycles. Cliquer pour ouvrir la vue dédiée.", color_mode="background", links=[{"title": "Voir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
+        stat(4, "RUL min", q_low, "cycles", _rul_thresh(crit, warn), {"h": 4, "w": 5, "x": 9, "y": 4}, "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.", links=[{"title": "Ouvrir les moteurs critiques", "url": "/d/critical-engines?var-dataset=${dataset}"}]),
+        stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 5, "x": 14, "y": 4}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}]),
+        stat(9, "RMSE direct", q_rmse, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 5, "x": 19, "y": 4}, "RMSE en direct sur tous les cycles rejoués (vérité terrain RUL_FD001 uniquement pour suivi, jamais envoyée au modèle). RMSE officielle dernier cycle : 10.79 cycles."),
+        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 8}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
+        bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 8}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
+        table(8, "File de maintenance", q_tbl, crit, warn, {"h": 9, "w": 16, "x": 0, "y": 18}, "Moteurs triés par RUL croissante (plafond 130 = sain). Cliquer sur un engine_id pour isoler sa trajectoire."),
+        alertlist(10, "Alertes actives", {"h": 9, "w": 8, "x": 16, "y": 18}, "Alertes Grafana actuellement actives (Firing / Pending), groupées par moteur."),
     ]
     return {
-        "uid": "fleet-health", "title": "CycleLeft — Santé de la flotte", "description": HEADER_NOTE,
-        "schemaVersion": 39, "version": 1, "style": "dark", "editable": True, "refresh": "5s",
-        "time": {"from": "now-24h", "to": "now"}, "tags": ["cycleleft", "fd001", "fleet"],
-        "links": [{"title": "Diagnostics du pipeline", "type": "link", "url": "/d/pipeline-diagnostics", "icon": "bolt"}],
+        "uid": "fleet-health", "title": f"{PROJECT_NAME} — Santé de la flotte", "description": HEADER_NOTE,
+        "schemaVersion": 39, "version": 2, "style": "dark", "editable": True, "refresh": "5s",
+        "time": {"from": "now-24h", "to": "now"}, "tags": ["argus-x", "fd001", "fleet"],
+        "links": [
+            {"title": "Moteurs critiques", "type": "link", "url": "/d/critical-engines", "icon": "exclamation-triangle"},
+            {"title": "Diagnostics du pipeline", "type": "link", "url": "/d/pipeline-diagnostics", "icon": "bolt"},
+        ],
         "templating": {"list": _variables(engine_ids)},
         "annotations": {"list": [
             {"name": "Dérive détectée", "datasource": DS_REF, "enable": True, "iconColor": "orange", "query": f'from(bucket: "{BUCKET}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == "drift" and r._field == "dataset_drift" and r._value == 1)'},
             {"name": "Nouveau modèle promu", "datasource": DS_REF, "enable": True, "iconColor": "green", "query": f'from(bucket: "{BUCKET}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == "drift" and r._field == "promoted" and r._value == 1)'},
+            {"name": "Alertes RUL critique", "datasource": "-- Grafana --", "enable": True, "iconColor": "red", "type": "alert"},
         ]},
         "panels": panels,
+    }
+
+
+def build_critical_engines(crit: int, warn: int) -> dict:
+    q_crit_tbl = (
+        f'from(bucket: "{BUCKET}") |> range(start: 0) '
+        f'|> filter(fn: (r) => r._measurement == "engine_health" and r.dataset == "${{dataset}}" '
+        f'and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) '
+        f'|> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") '
+        f'|> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") '
+        f'|> group() |> filter(fn: (r) => r.predicted_rul < {crit}.0) '
+        f'|> map(fn: (r) => ({{engine_id: r.engine_id, cycle: r.cycle, predicted_rul: r.predicted_rul, rul_low: r.rul_low, rul_high: r.rul_high, status: r.status, action: "Inspecter", _time: r._time}})) '
+        f'|> sort(columns: ["predicted_rul"])'
+    )
+    return {
+        "uid": "critical-engines", "title": f"{PROJECT_NAME} — Moteurs critiques", "description": HEADER_NOTE,
+        "schemaVersion": 39, "version": 1, "style": "dark", "editable": True, "refresh": "5s",
+        "time": {"from": "now-24h", "to": "now"}, "tags": ["argus-x", "fd001", "critical"],
+        "links": [{"title": "Retour Santé de la flotte", "type": "link", "url": "/d/fleet-health", "icon": "dashboard"}],
+        "templating": {"list": [_variables([1])[0]]},
+        "panels": [
+            table(1, f"Moteurs critiques (RUL < {crit} cycles)", q_crit_tbl, crit, warn, {"h": 18, "w": 24, "x": 0, "y": 0}, "Vue dédiée des moteurs critiques avec cycle courant, RUL, bande d'incertitude et action recommandée."),
+        ],
     }
 
 
@@ -166,9 +232,9 @@ def build_pipeline_diagnostics(engine_ids: list[int]) -> dict:
         _row(4, "Préchauffage des fenêtres", 3, [timeseries(41, "Fenêtre complétée (1) vs complète (0)", q_pad, "short", {"h": 7, "w": 24, "x": 0, "y": 4}, "Indique si la prédiction a utilisé un préchauffage court (< 40 cycles).")]),
     ]
     return {
-        "uid": "pipeline-diagnostics", "title": "CycleLeft — Diagnostics du pipeline", "description": HEADER_NOTE,
-        "schemaVersion": 39, "version": 1, "style": "dark", "editable": True, "refresh": "10s",
-        "time": {"from": "now-24h", "to": "now"}, "tags": ["cycleleft", "fd001", "diagnostics"],
+        "uid": "pipeline-diagnostics", "title": f"{PROJECT_NAME} — Diagnostics du pipeline", "description": HEADER_NOTE,
+        "schemaVersion": 39, "version": 2, "style": "dark", "editable": True, "refresh": "10s",
+        "time": {"from": "now-24h", "to": "now"}, "tags": ["argus-x", "fd001", "diagnostics"],
         "links": [{"title": "Santé de la flotte", "type": "link", "url": "/d/fleet-health", "icon": "dashboard"}],
         "templating": {"list": _variables(engine_ids)},
         "panels": panels,
@@ -178,13 +244,12 @@ def build_pipeline_diagnostics(engine_ids: list[int]) -> dict:
 def build_alert_files(crit: int) -> dict[Path, str]:
     q = f'from(bucket: \\"{BUCKET}\\")\\n  |> range(start: 0)\\n  |> filter(fn: (r) => r._measurement == \\"engine_health\\" and r.dataset == \\"test\\" and r._field == \\"predicted_rul\\")\\n  |> keep(columns: [\\"_time\\", \\"_value\\", \\"_field\\", \\"engine_id\\"])\\n  |> group(columns: [\\"engine_id\\", \\"_field\\"])\\n  |> sort(columns: [\\"_time\\"])\\n  |> last()'
     rul_rule = (
-        f"# {HEADER_NOTE}\napiVersion: 1\ndeleteRules:\n  - orgId: 1\n    uid: fd001-rul-below-25\ngroups:\n  - orgId: 1\n    name: cycleleft-engine-rul\n    folder: CycleLeft\n    interval: 1m\n    rules:\n"
-        f"      - uid: cycleleft-rul-critical\n        title: RUL critique inférieure à {crit} cycles\n        condition: C\n        for: 2m\n        noDataState: OK\n        execErrState: Error\n"
+        f"# {HEADER_NOTE}\napiVersion: 1\ndeleteRules:\n  - orgId: 1\n    uid: fd001-rul-below-25\ngroups:\n  - orgId: 1\n    name: argusx-engine-rul\n    folder: {PROJECT_NAME}\n    interval: 1m\n    rules:\n"
+        f"      - uid: argusx-rul-critical\n        title: RUL critique inférieure à {crit} cycles\n        condition: C\n        for: 2m\n        noDataState: OK\n        execErrState: Error\n"
         f"        annotations:\n          summary: \"Moteur {{{{ $labels.engine_id }}}} en zone critique (RUL={{{{ $values.B }}}})\"\n"
         f"          description: \"La RUL prédite du moteur {{{{ $labels.engine_id }}}} est passée sous le seuil critique de {crit} cycles.\"\n"
         f"        labels:\n          severity: critical\n        data:\n"
-        f"          - refId: A\n            relativeTimeRange: {{from: 86400, to: 0}}\n            datasourceUid: {DS_UID}\n"
-        f"            model: {{datasource: {{type: influxdb, uid: {DS_UID}}}, query: \"{q}\", rawQuery: true, refId: A, resultFormat: time_series, intervalMs: 1000, maxDataPoints: 43200}}\n"
+        f"          - refId: A\n            relativeTimeRange: {{from: 86400, to: 0}}\n            datasourceUid: {DS_UID}\n            model: {{datasource: {{type: influxdb, uid: {DS_UID}}}, query: \"{q}\", rawQuery: true, refId: A, resultFormat: time_series, intervalMs: 1000, maxDataPoints: 43200}}\n"
         f"          - refId: B\n            datasourceUid: __expr__\n            relativeTimeRange: {{from: 0, to: 0}}\n            model: {{datasource: {{type: __expr__, uid: __expr__}}, expression: A, reducer: last, refId: B, type: reduce, settings: {{mode: dropNN}}}}\n"
         f"          - refId: C\n            datasourceUid: __expr__\n            relativeTimeRange: {{from: 0, to: 0}}\n            model: {{datasource: {{type: __expr__, uid: __expr__}}, expression: B, refId: C, type: threshold, conditions: [{{evaluator: {{params: [{crit}], type: lt}}, operator: {{type: and}}, query: {{params: [C]}}, reducer: {{type: last}}, type: query}}]}}\n"
     )
@@ -204,6 +269,7 @@ def generate_all() -> dict[Path, str]:
     ids = _engine_ids("test_FD001.txt")
     out: dict[Path, str] = {
         DASH_DIR / "fleet-health.json": json.dumps(build_fleet_health(crit, warn, ids), indent=2, ensure_ascii=False) + "\n",
+        DASH_DIR / "critical-engines.json": json.dumps(build_critical_engines(crit, warn), indent=2, ensure_ascii=False) + "\n",
         DASH_DIR / "pipeline-diagnostics.json": json.dumps(build_pipeline_diagnostics(ids), indent=2, ensure_ascii=False) + "\n",
     }
     out.update(build_alert_files(crit))
