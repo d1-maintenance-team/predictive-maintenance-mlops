@@ -32,6 +32,7 @@ artifacts/
 data/*.txt
 data/live_window.csv
 data/reference_fd001.csv
+data/reference_live_like.csv
 evaluation/results/
 monitoring/drift_report.html
 monitoring/drift_results.json

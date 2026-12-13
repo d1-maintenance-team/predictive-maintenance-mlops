@@ -85,3 +85,22 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
   - **Li et al. (2018)** — *Remaining useful life estimation in prognostics using deep convolution neural networks*, Reliability Engineering & System Safety 172 (2018) 1–11 (DOI `10.1016/j.ress.2017.11.021`, Table 4): cap `125`, RMSE `12.61`, NASA `273.7`.
 - **Added:** `RUL Cap`, `Protocol & Citation`, and `Comparable?` columns alongside `RMSE`, `MAE`, `NASA Score`, and `Overestimation %`.
 - **Accept check:** `python -m evaluation.compare_models --output-dir artifacts/reference_fd001` generated `artifacts/reference_fd001/comparison_table.md` containing both cited references, both project models (`xgboost` 10.786 / 8.204 / 168.821; `lstm_v6` 14.323 / 10.836 / 305.490), and protocol/comparability columns.
+
+## §6c Review Fixes (R1–R5)
+
+### R2 & R3 — WSL2 10 GB Memory & Local `.venv` Evidently Alignment
+- **R2 (user approved):** Wrote `[wsl2]\nmemory=10GB` to `C:\Users\yassi\.wslconfig`, ran `wsl --shutdown`, restarted Docker Desktop. Verified `docker info --format MemTotal={{.MemTotal}}` → `10427240448` (`9.71 GiB / 10.43 GB`), exceeding the total `mem_limit` sum (`7.75 GiB` with `drift-monitor: 768m`).
+- **R3:** Pinned `evidently==0.7.23` (matching Docker image alongside `pandas==2.3.3`) in `requirements.txt`, reinstalled into `.venv`. Verified `.\.venv\Scripts\python.exe -c "from evidently import Report"` succeeds (`pandas 2.3.3`) and `pytest -q tests/test_drift_detection.py` passed (`3 passed` locally).
+
+### R1 — Calibrated Evidently Wasserstein Drift Detector
+- **Created:** `monitoring/drift_calibration.py` building `data/reference_live_like.csv` (`11,671` truncated-prefix rows strictly from `data/train_FD001.txt`, uniform `[0.25, 0.90]` engine-life cut, seed `42`) and calibrating Evidently's normed `wasserstein` column test strictly on 20 clean-vs-clean training windows (`chosen_threshold = 0.8`, `drift_share_threshold = 0.3`). Saved to `artifacts/drift/calibration.json`.
+- **Updated:** `monitoring/drift_detection.py`, `monitoring/drift_loop.py`, `docker-compose.yml` (`drift-monitor` `mem_limit: 768m`), `.gitignore`, `tests/test_drift_detection.py`.
+- **Accept checks (all 4 passed):**
+  - (a) 20 clean `test_FD001.txt` replay windows → **0/20 false alarms**.
+  - (b) 20 `+2.5σ` drifted replay windows → **20/20 detected**.
+  - (c) Clean live replay through real pipeline → `dataset_drift = [0, 0, 0]` across 3 consecutive intervals (`n_drifted = 2–3/14`).
+  - (d) `--drift` live replay → `ACCEPT_D_INFLUX_DRIFT: {'dataset_drift': 1, 'drift_share': 0.5, 'n_drifted': 7, 'promoted': 0, 'retrain_triggered': 1}`, MLflow run `ed496d44570b49b29d502eadea9eece4`, gate rejected cleanly, alias unchanged. Replaced `documentation/evidence/evidently_drift.png` and `documentation/evidence/mlflow_registry.png`.
+
+### R5 — Reference Citation Verification
+- **Zheng et al. (2017):** S. Zheng, K. Ristovski, A. Farahat, C. Gupta, *Long Short-Term Memory Network for Remaining Useful Life Estimation*, IEEE ICPHM 2017, DOI `10.1109/ICPHM.2017.7998311` — cap `130` (pp. 3–4), RMSE `16.14` (Table III, pp. 6–7), NASA Score `338` (Table IV, pp. 6–7). Verified via full-text web excerpts (Scribd); primary IEEE Xplore PDF not opened directly — explicitly marked `unverified against primary IEEE PDF` in `evaluation/compare_models.py`.
+- **Li et al. (2018):** X. Li, Q. Ding, J.-Q. Sun, *Remaining useful life estimation in prognostics using deep convolution neural networks*, Reliability Engineering & System Safety 172 (2018) 1–11, DOI `10.1016/j.ress.2017.11.021` — $R_{\text{early}} = 125$, RMSE `12.61`, NASA Score `273.7`. Verified via SciSpace/RePEc web summaries; primary Elsevier PDF not opened directly — explicitly marked `unverified against primary Elsevier PDF` in `evaluation/compare_models.py`.

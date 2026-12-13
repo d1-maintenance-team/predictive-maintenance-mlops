@@ -212,7 +212,7 @@ services:
   drift-monitor:
     build: .
     container_name: d1-pm-drift-monitor
-    mem_limit: 512m
+    mem_limit: 768m
     command: python -m monitoring.drift_loop
     environment:
       DRIFT_INTERVAL_S: "${DRIFT_INTERVAL_S:-120}"

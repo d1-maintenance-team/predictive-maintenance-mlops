@@ -10,8 +10,16 @@ from pathlib import Path
 from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
 
-from ml.common.labels import USEFUL_SENSORS, load_fd001_train
-from monitoring.drift_detection import DEFAULT_LIVE, DEFAULT_REFERENCE, OUT_DIR, check_drift
+from ml.common.cmapss import load_cmapss
+from monitoring.drift_calibration import build_live_like_reference
+from monitoring.drift_detection import (
+    DEFAULT_DRIFT_METHOD,
+    DEFAULT_LIVE,
+    DEFAULT_REFERENCE,
+    DEFAULT_WASSERSTEIN_THRESHOLD,
+    OUT_DIR,
+    check_drift,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,10 +27,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def ensure_reference(reference_path: Path, data_dir: Path) -> None:
     if reference_path.exists() and reference_path.stat().st_size > 0:
         return
-    train = load_fd001_train(data_dir=str(data_dir), rul_cap=125)
+    train_df = load_cmapss(data_dir / "train_FD001.txt")
+    ref_df = build_live_like_reference(train_df, seed=42)
     reference_path.parent.mkdir(parents=True, exist_ok=True)
-    train[USEFUL_SENSORS].to_csv(reference_path, index=False)
-    print(f"[DriftLoop] Built reference CSV ({len(train)} rows) -> {reference_path}")
+    ref_df.to_csv(reference_path, index=False)
+    print(f"[DriftLoop] Built live-like reference CSV ({len(ref_df)} rows) -> {reference_path}")
 
 
 def write_drift_point(write_api, bucket: str, org: str, result: dict) -> None:
@@ -48,6 +57,8 @@ def run_once(args: argparse.Namespace, write_api=None) -> dict:
         live_path=args.live,
         drift_share_threshold=args.drift_share_threshold,
         p_value_threshold=args.p_value_threshold,
+        num_method=args.num_method,
+        num_threshold=args.num_threshold,
         cooldown_hours=args.cooldown_hours,
         dry_run=args.dry_run,
         out_dir=args.out_dir,
@@ -73,6 +84,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cooldown-hours", type=float, default=float(os.getenv("DRIFT_COOLDOWN_HOURS", "0")))
     p.add_argument("--drift-share-threshold", type=float, default=float(os.getenv("DRIFT_SHARE_THRESHOLD", "0.3")))
     p.add_argument("--p-value-threshold", type=float, default=float(os.getenv("DRIFT_P_VALUE", "0.05")))
+    p.add_argument("--num-method", default=os.getenv("DRIFT_METHOD", DEFAULT_DRIFT_METHOD))
+    p.add_argument("--num-threshold", type=float, default=float(os.getenv("DRIFT_WASSERSTEIN_THRESHOLD", str(DEFAULT_WASSERSTEIN_THRESHOLD))))
     p.add_argument("--influx-url", default=os.getenv("INFLUX_URL", "http://localhost:8086"))
     p.add_argument("--influx-org", default=os.getenv("INFLUX_ORG", "predictive-maintenance"))
     p.add_argument("--influx-bucket", default=os.getenv("INFLUX_BUCKET", "engine-metrics"))

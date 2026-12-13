@@ -16,8 +16,10 @@ from scipy.stats import ks_2samp
 from ml.common.labels import USEFUL_SENSORS, load_fd001_train
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REFERENCE = ROOT / "data" / "reference_fd001.csv"
+DEFAULT_REFERENCE = ROOT / "data" / "reference_live_like.csv"
 DEFAULT_LIVE = ROOT / "data" / "live_window.csv"
+DEFAULT_DRIFT_METHOD = os.getenv("DRIFT_METHOD", "wasserstein")
+DEFAULT_WASSERSTEIN_THRESHOLD = float(os.getenv("DRIFT_WASSERSTEIN_THRESHOLD", "0.8"))
 OUT_DIR = Path(os.getenv("DRIFT_REPORT_DIR", str(ROOT / "artifacts" / "drift")))
 MIN_OBSERVATIONS = 20
 
@@ -95,6 +97,8 @@ def check_drift(
     *,
     drift_share_threshold: float = 0.3,
     p_value_threshold: float = 0.05,
+    num_method: str = DEFAULT_DRIFT_METHOD,
+    num_threshold: float | None = None,
     cooldown_hours: float = 24.0,
     dry_run: bool = False,
     state_path: str | Path | None = None,
@@ -106,6 +110,10 @@ def check_drift(
         raise ValueError("drift_share_threshold must be in (0, 1]")
     if not 0 < p_value_threshold < 1 or cooldown_hours < 0:
         raise ValueError("p_value_threshold must be in (0, 1) and cooldown_hours cannot be negative")
+    eff_threshold = (
+        DEFAULT_WASSERSTEIN_THRESHOLD if (num_threshold is None and num_method == "wasserstein")
+        else (p_value_threshold if num_threshold is None else float(num_threshold))
+    )
     reference, error = _read_sensor_data(Path(reference_path), "reference")
     live, live_error = _read_sensor_data(Path(live_path), "live")
     if error or live_error:
@@ -118,7 +126,8 @@ def check_drift(
 
     report = Report([DataDriftPreset(
         columns=USEFUL_SENSORS,
-        num_threshold=p_value_threshold,
+        num_method=num_method,
+        num_threshold=eff_threshold,
         drift_share=drift_share_threshold,
     )])
     snapshot = report.run(Dataset.from_pandas(live), Dataset.from_pandas(reference))
@@ -171,6 +180,8 @@ def check_drift(
     payload = {
         "status": "drift_detected" if detected else "stable",
         "decision_source": "evidently",
+        "num_method": num_method,
+        "num_threshold": eff_threshold,
         "dataset_drift": detected,
         "n_drifted": n_drifted,
         "reference_path": str(reference_path),
