@@ -13,3 +13,6 @@ PROJECT_SLOGAN: str = _BRAND["slogan"]
 PROJECT_SLOGAN_FR: str = _BRAND["slogan_fr"]
 PROJECT_SUBTITLE_FR: str = _BRAND["subtitle"]
 PROJECT_SUBTITLE_EN: str = _BRAND["subtitle_en"]
+TEAM_NAMES: list[str] = list(_BRAND["team"])
+INSTITUTION: str = _BRAND["institution"]
+TEAM_LINE: str = f"{PROJECT_NAME} · {' · '.join(TEAM_NAMES)} · {INSTITUTION}"

@@ -6,7 +6,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 
 import thresholdsConfig from "../../config/thresholds.json";
-import { PROJECT_NAME, PROJECT_SLOGAN } from "./brand";
+import { PROJECT_NAME, PROJECT_SLOGAN, TEAM_LINE } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
 import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
 import { initLoader } from "./loader";
@@ -43,6 +43,8 @@ const heroTag = document.getElementById("brand-hero-tag");
 if (heroTag) heroTag.textContent = PROJECT_NAME;
 const heroSlogan = document.getElementById("brand-hero-slogan");
 if (heroSlogan) heroSlogan.textContent = PROJECT_SLOGAN;
+const footerTeam = document.getElementById("brand-footer-team");
+if (footerTeam) footerTeam.textContent = TEAM_LINE;
 
 const loader = initLoader();
 

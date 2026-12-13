@@ -3,5 +3,7 @@
   "slogan": "See Everything. Anticipate Failure.",
   "slogan_fr": "Tout voir. Anticiper la panne.",
   "subtitle": "Prédiction RUL temps réel pour turboréacteurs — NASA C-MAPSS FD001.",
-  "subtitle_en": "Real-time RUL prediction for turbofan engines — NASA C-MAPSS FD001."
+  "subtitle_en": "Real-time RUL prediction for turbofan engines — NASA C-MAPSS FD001.",
+  "team": ["Jihane Benzerkane", "Maroua Arbouni"],
+  "institution": "ENSAH TDIA2 2026/2027"
 }

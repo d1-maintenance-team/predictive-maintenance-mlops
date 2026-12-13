@@ -1,6 +1,6 @@
 # ARGUS-X — Defense Notes (Project D1, NASA C-MAPSS FD001)
 
-Team: Jihan Benzerkane & Maroua Arbouni · ENSAH TDIA2 2026/2027.
+Team: Jihane Benzerkane & Maroua Arbouni · ENSAH TDIA2 2026/2027.
 All numbers and architectural claims below come strictly from this repository's code and generated artifacts.
 
 ---
