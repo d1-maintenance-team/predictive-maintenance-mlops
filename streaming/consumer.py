@@ -17,6 +17,7 @@ from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
 from kafka import KafkaConsumer, KafkaProducer
 
+from ml.common.health import load_thresholds
 from ml.common.labels import USEFUL_SENSORS
 from streaming.windowing import EngineRollingBuffer
 
@@ -101,9 +102,19 @@ def build_influx_point(
         pt = pt.field("rul_high", float(prediction["rul_high"]))
     if dataset == "test" and truth_table and engine_id in truth_table:
         last_cyc, final_rul = truth_table[engine_id]
+        rul_cap = float(load_thresholds()["rul_cap"])
         true_rul = float(final_rul + (last_cyc - int(cycle)))
+        true_rul_capped = min(true_rul, rul_cap)
         err = pred_rul - true_rul
-        pt = pt.field("true_rul", true_rul).field("abs_error", abs(err)).field("sq_error", err * err)
+        err_capped = pred_rul - true_rul_capped
+        pt = (
+            pt.field("true_rul", true_rul)
+            .field("abs_error", abs(err))
+            .field("sq_error", err * err)
+            .field("true_rul_capped", true_rul_capped)
+            .field("abs_error_capped", abs(err_capped))
+            .field("sq_error_capped", err_capped * err_capped)
+        )
     for s in USEFUL_SENSORS:
         if s in latest_row:
             pt = pt.field(s, float(latest_row[s]))

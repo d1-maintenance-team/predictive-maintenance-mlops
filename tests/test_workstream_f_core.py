@@ -51,8 +51,25 @@ def test_f1_monitoring_truth_table_and_point_fields() -> None:
     assert "true_rul=14" in lp
     assert "abs_error=2" in lp
     assert "sq_error=4" in lp
+    assert "true_rul_capped=14" in lp
+    assert "sq_error_capped=4" in lp
     assert "rul_low=9.5" in lp
     assert "rul_high=14.5" in lp
+
+    # Early cycle where true_rul = 8 + (196 - 1) = 203 > 130 cap -> true_rul_capped must be 130
+    pt_early = build_influx_point(
+        engine_id=31,
+        cycle=1,
+        prediction={"predicted_rul": 128.0, "status": "NORMAL", "status_code": 0},
+        latest_row={},
+        event_lag_s=0.1,
+        dataset="test",
+        truth_table=truth,
+    )
+    lp_early = pt_early.to_line_protocol()
+    assert "true_rul=203" in lp_early
+    assert "true_rul_capped=130" in lp_early
+    assert "sq_error_capped=4" in lp_early
 
     # For dataset="train", true_rul must NOT be looked up from test truth table
     pt_train = build_influx_point(

@@ -182,10 +182,10 @@
       "id": 3,
       "type": "stat",
       "title": "Critiques",
-      "description": "Moteurs dont la RUL est inférieure à 20 cycles. Cliquer pour ouvrir la vue dédiée.",
+      "description": "Moteurs dont la RUL prédite est inférieure à 20 cycles. Cliquer pour ouvrir la vue dédiée.",
       "gridPos": {
         "h": 4,
-        "w": 5,
+        "w": 4,
         "x": 4,
         "y": 4
       },
@@ -248,8 +248,8 @@
       "description": "Plus faible RUL prédite sur la flotte (en cycles). Cliquer pour voir les moteurs critiques.",
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 9,
+        "w": 4,
+        "x": 8,
         "y": 4
       },
       "datasource": {
@@ -315,8 +315,8 @@
       "description": "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.",
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 14,
+        "w": 4,
+        "x": 12,
         "y": 4
       },
       "datasource": {
@@ -414,12 +414,12 @@
     {
       "id": 9,
       "type": "stat",
-      "title": "RMSE direct",
-      "description": "RMSE en direct sur tous les cycles rejoués (vérité terrain RUL_FD001 uniquement pour suivi, jamais envoyée au modèle). RMSE officielle dernier cycle : 10.79 cycles.",
+      "title": "RMSE direct (cap 130)",
+      "description": "RMSE direct (tous cycles, vérité plafonnée à 130 cycles, cohérente avec le plafond du modèle).",
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 19,
+        "w": 4,
+        "x": 16,
         "y": 4
       },
       "datasource": {
@@ -432,7 +432,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"sq_error\") |> group() |> mean() |> map(fn: (r) => ({r with _value: math.sqrt(x: r._value)}))",
+          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"sq_error_capped\") |> group() |> mean() |> map(fn: (r) => ({r with _value: math.sqrt(x: r._value)}))",
           "refId": "A"
         }
       ],
@@ -454,6 +454,67 @@
               {
                 "color": "red",
                 "value": 25
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "RMSE dernier cycle",
+      "description": "RMSE sur le dernier cycle rejoué de chaque moteur (protocole officiel FD001 = 10.79 cycles).",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"sq_error\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> group() |> mean() |> map(fn: (r) => ({r with _value: math.sqrt(x: r._value)}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cycles",
+          "noValue": "En attente de données — lancez le replay",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 13
+              },
+              {
+                "color": "red",
+                "value": 16
               }
             ]
           }
