@@ -335,9 +335,15 @@ function init3D(): void {
   scene.background = skyTex;
   scene.environmentIntensity = 1.0;
 
-  // Sun, matching the sun's position in the panorama (elevation ~47 deg)
-  const sun = new THREE.DirectionalLight(0xfff4e6, 2.4);
-  sun.position.set(0.58, 0.73, 0.37).multiplyScalar(30);
+  // Low golden-hour sun, taken from the panorama (u 0.566, v 0.446 -> elevation ~10 deg).
+  // The sky is turned so the sun sits just behind the aircraft in the hero shot.
+  const SKY_YAW = 1.15;
+  scene.backgroundRotation.set(0, SKY_YAW, 0);
+  scene.environmentRotation.set(0, SKY_YAW, 0);
+  const sunDir = new THREE.Vector3(Math.cos(0.415) * 0.985, 0.174, Math.sin(0.415) * 0.985)
+    .applyEuler(new THREE.Euler(0, SKY_YAW, 0));
+  const sun = new THREE.DirectionalLight(0xffc98f, 2.4);
+  sun.position.copy(sunDir).multiplyScalar(30);
   scene.add(sun);
 
   const airplane = buildAirplane(manager);
@@ -490,8 +496,6 @@ function init3D(): void {
     flight.rotation.x = air * Math.sin(t * 0.31) * 0.014;
     flight.rotation.y = air * Math.sin(t * 0.17) * 0.02;
     flight.position.y = air * Math.sin(t * 0.55) * 0.09;
-    // sky slides past: the aircraft is travelling
-    scene.backgroundRotation.y = reduced ? 0 : t * 0.006;
 
     airplane.setCutaway(seg(p, 0.15, 0.24));
     const spin = reduced ? 1.2 : 9.0; // rad/s, fan visibly turning

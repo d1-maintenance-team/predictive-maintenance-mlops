@@ -767,3 +767,23 @@ html, body { background: #8FA9CC; }
           backdrop-filter: blur(10px);
 }
 .stage-label { background: rgba(247, 249, 252, 0.92); }
+
+/* ===== Palettes: background = golden-hour window (teal, aqua, peach, amber, orange);
+   aircraft = navy #2F4156, teal #567C8D, sky blue #C8D9E6, beige #F5EFEB, white ===== */
+:root {
+  --text: #2F4156;
+  --muted: #567C8D;
+  --heading: #2F4156;
+  --data: #009A8A;
+  --healthy: #009A8A;
+  --warning: #F4A11E;
+  --attention: #F27545;
+  --attention-text: #C4552A;
+  --border: rgba(47, 65, 86, 0.18);
+}
+html, body { background: linear-gradient(180deg, #1F7FA8 0%, #A8D3D2 62%, #FDD7AA 100%) fixed; }
+#progress-fill { background: #F27545; }
+.lid, .lid--bot { background: rgba(253, 236, 214, 0.55); }
+.editorial-hero, .pull-quote, .cutaway-caption, .spec-sheet, .stage-label { background: rgba(245, 239, 235, 0.8); }
+.scroll-cue { border-bottom-color: #F27545; }
+.eyebrow { color: #C4552A; }
