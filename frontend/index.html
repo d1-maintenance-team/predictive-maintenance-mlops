@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-type="product" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="page-type" content="product" />
+    <meta name="site-kind" content="tech" />
     <title>CycleLeft — Prédiction RUL temps réel (FD001)</title>
   </head>
   <body>
     <canvas id="scene-canvas" aria-hidden="true"></canvas>
     <div id="webgl-fallback" class="webgl-fallback hidden" role="status">
-      <div class="fallback-card">
+      <div class="fallback-panel">
         <h2 data-i18n="fallbackTitle">CycleLeft — Vue statique</h2>
         <p data-i18n="fallbackDesc">WebGL n'est pas disponible sur ce navigateur. Les données temps réel et le récit restent accessibles ci-dessous.</p>
       </div>
@@ -16,77 +18,87 @@
     <div id="labels-layer" aria-hidden="true"></div>
 
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-dot"></span>
+      <a class="brand" href="#scene-0">
+        <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">CycleLeft</span>
-        <span class="brand-tag">FD001</span>
-      </div>
+      </a>
       <div class="topbar-right">
-        <span id="api-status-pill" class="pill pill-muted">...</span>
+        <span id="api-status-pill" class="status-dot-label">...</span>
         <button id="lang-toggle" class="lang-btn" type="button" aria-label="Changer de langue">EN</button>
+        <a id="nav-grafana" class="nav-cta" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
+          <span>Grafana</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10"/></svg>
+        </a>
       </div>
     </header>
 
     <div class="progress-rail" aria-hidden="true"><div id="progress-fill"></div></div>
 
     <main id="story">
-      <section class="scene" data-scene="0">
-        <div class="card hero-card">
-          <p class="eyebrow">NASA C-MAPSS · FD001</p>
+      <section class="scene scene-hero" id="scene-0" data-scene="0">
+        <div class="panel panel-hero">
           <h1>CycleLeft</h1>
           <p class="lead" data-i18n="s0Tagline">Combien de cycles reste-t-il à ce moteur ?</p>
           <p class="sub" data-i18n="s0Sub">Prédiction RUL temps réel pour turboréacteurs — NASA C-MAPSS FD001.</p>
-          <div class="scroll-cue" data-i18n="scrollCue">Défiler pour explorer ↓</div>
+          <div class="scroll-cue">
+            <span data-i18n="scrollCue">Défiler pour explorer</span>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
+          </div>
         </div>
       </section>
 
-      <section class="scene" data-scene="1">
-        <div class="card">
+      <section class="scene" id="scene-1" data-scene="1">
+        <div class="panel">
           <h2 data-i18n="s1Title">L'usure à chaque vol</h2>
           <p data-i18n="s1Line1">Un réacteur s'use un peu plus à chaque cycle.</p>
           <p class="muted" data-i18n="s1Line2">Réparer trop tard : panne. Trop tôt : coût inutile.</p>
         </div>
       </section>
 
-      <section class="scene" data-scene="2">
-        <div class="card">
+      <section class="scene" id="scene-2" data-scene="2">
+        <div class="panel">
           <h2 data-i18n="s2Title">Au cœur du turboréacteur</h2>
-          <p data-i18n="s2Desc">Soufflante → Compresseurs (BP / HP) → Chambre de combustion → Turbines (HP / BP) → Tuyère.</p>
+          <p data-i18n="s2Desc">Soufflante, compresseurs BP/HP, chambre de combustion, turbines HP/BP et tuyère.</p>
         </div>
       </section>
 
-      <section class="scene" data-scene="3">
-        <div class="card card-wide">
-          <span class="badge badge-amber">HPC</span>
-          <h2 data-i18n="s3Title">Compresseur Haute Pression</h2>
-          <div class="facts-grid">
-            <div class="fact"><span class="k" data-i18n="s3k1">Jeu de données</span><span class="v">NASA C-MAPSS FD001</span></div>
-            <div class="fact"><span class="k" data-i18n="s3k2">Défaillance</span><span class="v" data-i18n="s3v2">Dégradation du HPC</span></div>
-            <div class="fact"><span class="k" data-i18n="s3k3">Conditions</span><span class="v" data-i18n="s3v3">Un seul régime de vol</span></div>
-            <div class="fact"><span class="k" data-i18n="s3k4">Objectif</span><span class="v" data-i18n="s3v4">Prédire la RUL avant la panne</span></div>
-          </div>
+      <section class="scene" id="scene-3" data-scene="3">
+        <div class="panel panel-wide">
+          <h2 class="accent-heading" data-i18n="s3Title">Compresseur Haute Pression</h2>
+          <dl class="ledger">
+            <div class="ledger-row"><dt data-i18n="s3k1">Jeu de données</dt><dd>NASA C-MAPSS FD001</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k2">Défaillance</dt><dd data-i18n="s3v2">Dégradation du HPC</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k3">Conditions</dt><dd data-i18n="s3v3">Un seul régime de vol</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k4">Objectif</dt><dd data-i18n="s3v4">Prédire la RUL avant la panne</dd></div>
+          </dl>
         </div>
       </section>
 
-      <section class="scene" data-scene="4">
-        <div class="card">
+      <section class="scene" id="scene-4" data-scene="4">
+        <div class="panel">
           <h2 data-i18n="s4Title">21 capteurs, 14 utiles</h2>
           <p data-i18n="s4Desc">L'usure se lit dans la hausse progressive des températures et la dérive des pressions.</p>
         </div>
       </section>
 
-      <section class="scene" data-scene="5">
-        <div class="card card-wide">
+      <section class="scene" id="scene-5" data-scene="5">
+        <div class="panel panel-wide">
           <h2 data-i18n="s5Title">Pipeline temps réel local</h2>
-          <div class="pipe-chips">
-            <span>Replay</span><span>→</span><span>MQTT (TLS)</span><span>→</span><span>Node-RED</span><span>→</span><span>Kafka KRaft</span><span>→</span><span>FastAPI</span><span>→</span><span>InfluxDB</span><span>→</span><span>Grafana</span>
-          </div>
+          <ol class="pipe-steps">
+            <li>Replay</li>
+            <li>MQTT TLS</li>
+            <li>Node-RED</li>
+            <li>Kafka KRaft</li>
+            <li>FastAPI</li>
+            <li>InfluxDB</li>
+            <li>Grafana</li>
+          </ol>
           <p class="muted" data-i18n="s5Desc">Les messages tardifs ou dans le désordre sont réordonnés par cycle physique.</p>
         </div>
       </section>
 
-      <section class="scene" data-scene="6">
-        <div class="card card-wide">
+      <section class="scene" id="scene-6" data-scene="6">
+        <div class="panel panel-wide">
           <h2 data-i18n="s6Title">Fenêtrage et comparaison des modèles</h2>
           <p data-i18n="s6Desc">Chaque prédiction lit une fenêtre de cycles récents, normalisée par régime. Deux modèles comparés : XGBoost vs LSTM.</p>
           <div id="model-bars" class="bars"></div>
@@ -94,22 +106,18 @@
         </div>
       </section>
 
-      <section class="scene" data-scene="7">
-        <div class="card">
-          <span class="badge badge-amber">MLOps</span>
+      <section class="scene" id="scene-7" data-scene="7">
+        <div class="panel">
           <h2 data-i18n="s7Title">Dérive et réentraînement</h2>
-          <p data-i18n="s7Desc">Dérive capteurs → Evidently la détecte → réentraînement → promotion uniquement si meilleur.</p>
-          <div id="drift-card" class="facts-grid"></div>
+          <p data-i18n="s7Desc">Dérive capteurs, détection Evidently, réentraînement et promotion uniquement si meilleur.</p>
+          <dl id="drift-card" class="ledger"></dl>
         </div>
       </section>
 
-      <section class="scene scene-live" data-scene="8">
-        <div class="card card-live">
+      <section class="scene scene-live" id="scene-8" data-scene="8">
+        <div class="panel panel-live">
           <div class="live-head">
-            <div>
-              <span class="badge badge-teal" data-i18n="s8Badge">Flotte en direct</span>
-              <h2 data-i18n="s8Title">État du moteur sélectionné</h2>
-            </div>
+            <h2 data-i18n="s8Title">État du moteur sélectionné</h2>
             <div class="engine-picker">
               <label for="engine-select" data-i18n="engineLabel">Moteur</label>
               <select id="engine-select"></select>
@@ -117,28 +125,27 @@
           </div>
 
           <div class="live-main">
-            <div class="rul-hero">
+            <div class="rul-block">
               <div class="rul-number" id="live-rul">--</div>
               <div class="rul-unit" data-i18n="cyclesLeft">cycles restants</div>
               <div id="live-status" class="status-chip status-muted">--</div>
               <div id="live-action" class="micro muted"></div>
             </div>
-            <div class="spark-wrap">
+            <div class="spark-block">
               <div class="micro muted" data-i18n="sparkTitle">RUL prédite selon le cycle</div>
               <svg id="sparkline" viewBox="0 0 360 120" preserveAspectRatio="none"></svg>
             </div>
           </div>
 
           <div class="live-bottom">
-            <div class="alerts-box">
+            <div class="alerts-block">
               <div class="micro muted" data-i18n="alertsTitle">Dernières alertes Grafana</div>
               <ul id="alerts-list" class="alerts-list"></ul>
             </div>
-            <div class="cta-box">
-              <a id="grafana-link" class="cta-btn" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
-                <span data-i18n="openGrafana">Ouvrir le tableau de bord Grafana ↗</span>
-              </a>
-            </div>
+            <a id="grafana-link" class="cta-btn" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
+              <span data-i18n="openGrafana">Ouvrir le tableau de bord Grafana</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10"/></svg>
+            </a>
           </div>
 
           <footer class="footer">

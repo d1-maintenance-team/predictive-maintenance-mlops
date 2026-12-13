@@ -9,13 +9,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/archivo": "^5.2.5",
     "@fontsource/architects-daughter": "^5.2.5",
+    "@fontsource/archivo": "^5.2.5",
     "gsap": "^3.12.7",
     "lenis": "^1.2.3",
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@radix-ui/colors": "^3.0.0",
     "@types/three": "^0.174.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.2"

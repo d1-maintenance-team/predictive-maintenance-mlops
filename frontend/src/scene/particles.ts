@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 export interface TelemetryFlowRig {
   root: THREE.Group;
+  setColors: (dataHex: number, driftHex: number) => void;
   update: (t: number, sensorAmt: number, pipeAmt: number, driftAmt: number) => void;
 }
 
@@ -9,84 +10,109 @@ export function buildTelemetryFlow(anchor: THREE.Vector3): TelemetryFlowRig {
   const root = new THREE.Group();
   root.position.copy(anchor);
 
-  // 14 useful sensor indicator dots around the engine core (Scene 4)
-  const sensorGroup = new THREE.Group();
-  const dotGeo = new THREE.SphereGeometry(0.032, 10, 10);
-  const dotMat = new THREE.MeshBasicMaterial({ color: 0x38b2ac, transparent: true, opacity: 0 });
-  const sensorInst = new THREE.InstancedMesh(dotGeo, dotMat, 14);
+  const colData = new THREE.Color(0x3b9eff);
+  const colDrift = new THREE.Color(0xf76b15);
+  const colTmp = new THREE.Color();
+
+  // 14 sensor probe pins mounted cleanly around the compressor casing (Scene 4 only)
+  const probeGeo = new THREE.SphereGeometry(0.022, 12, 12);
+  const probeMat = new THREE.MeshStandardMaterial({
+    color: colData,
+    emissive: colData,
+    emissiveIntensity: 0.7,
+    roughness: 0.25,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0,
+  });
+  const sensorInst = new THREE.InstancedMesh(probeGeo, probeMat, 14);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < 14; i++) {
-    const x = -0.8 + (i / 13) * 1.75;
-    const a = i * 1.15;
-    dummy.position.set(x, Math.cos(a) * 0.36, Math.sin(a) * 0.36);
+    const x = -0.68 + (i / 13) * 1.48;
+    const a = i * 1.25;
+    dummy.position.set(x, Math.cos(a) * 0.34, Math.sin(a) * 0.34);
     dummy.updateMatrix();
     sensorInst.setMatrixAt(i, dummy.matrix);
   }
   sensorInst.instanceMatrix.needsUpdate = true;
-  sensorGroup.add(sensorInst);
-  root.add(sensorGroup);
+  root.add(sensorInst);
 
-  // 6 floating pipeline nodes (MQTT -> Node-RED -> Kafka -> FastAPI -> InfluxDB -> Grafana)
+  // 6 machined pipeline stations along an upper arc (Scene 5 only)
   const pipeGroup = new THREE.Group();
-  const nodeGeo = new THREE.OctahedronGeometry(0.11, 0);
+  const nodeGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16);
   const nodeMat = new THREE.MeshStandardMaterial({
-    color: 0x38b2ac,
-    emissive: 0x164e63,
-    emissiveIntensity: 0.7,
+    color: colData,
+    emissive: colData,
+    emissiveIntensity: 0.45,
+    metalness: 0.65,
+    roughness: 0.25,
     transparent: true,
     opacity: 0,
   });
   const nodes: THREE.Mesh[] = [];
   for (let i = 0; i < 6; i++) {
     const m = new THREE.Mesh(nodeGeo, nodeMat);
-    m.position.set(-1.5 + i * 0.65, 0.75 + Math.sin(i * 0.9) * 0.14, 0.35);
+    m.position.set(-1.35 + i * 0.56, 0.68 + Math.sin(i * 0.7) * 0.1, 0.18);
+    m.rotation.x = Math.PI / 2;
     pipeGroup.add(m);
     nodes.push(m);
   }
   root.add(pipeGroup);
 
-  // Streaming particle cloud (90 particles)
-  const count = 90;
-  const positions = new Float32Array(count * 3);
+  // Smooth circular InstancedMesh data beads (NO square PointsMaterial!)
+  const count = 48;
+  const beadGeo = new THREE.SphereGeometry(0.015, 10, 10);
+  const beadMat = new THREE.MeshBasicMaterial({ color: colData, transparent: true, opacity: 0 });
+  const beads = new THREE.InstancedMesh(beadGeo, beadMat, count);
   const phases = new Float32Array(count);
+  const lanes = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    phases[i] = Math.random();
-    positions[i * 3] = -1.5 + phases[i] * 3.3;
-    positions[i * 3 + 1] = (Math.random() - 0.5) * 0.4;
-    positions[i * 3 + 2] = (Math.random() - 0.5) * 0.4;
+    phases[i] = i / count;
+    lanes[i] = (i % 4) * (Math.PI * 0.5);
   }
-  const pGeo = new THREE.BufferGeometry();
-  pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const pMat = new THREE.PointsMaterial({ color: 0x38b2ac, size: 0.045, transparent: true, opacity: 0 });
-  const points = new THREE.Points(pGeo, pMat);
-  root.add(points);
-
-  const colTeal = new THREE.Color(0x38b2ac);
-  const colAmber = new THREE.Color(0xe8923c);
-  const colTmp = new THREE.Color();
+  root.add(beads);
 
   return {
     root,
+    setColors(dataHex: number, driftHex: number) {
+      colData.setHex(dataHex);
+      colDrift.setHex(driftHex);
+      probeMat.color.copy(colData);
+      probeMat.emissive.copy(colData);
+      nodeMat.color.copy(colData);
+      nodeMat.emissive.copy(colData);
+    },
     update(t: number, sensorAmt: number, pipeAmt: number, driftAmt: number) {
-      dotMat.opacity = Math.max(0, Math.min(1, sensorAmt));
-      nodeMat.opacity = Math.max(0, Math.min(1, pipeAmt));
-      pMat.opacity = Math.max(sensorAmt, pipeAmt, driftAmt) * 0.9;
+      const anyFlow = Math.max(sensorAmt, pipeAmt, driftAmt);
+      sensorInst.visible = sensorAmt > 0.03;
+      pipeGroup.visible = pipeAmt > 0.03;
+      beads.visible = anyFlow > 0.03;
+      if (!beads.visible && !sensorInst.visible && !pipeGroup.visible) return;
 
-      colTmp.copy(colTeal).lerp(colAmber, Math.max(0, Math.min(1, driftAmt)));
-      pMat.color.copy(colTmp);
+      probeMat.opacity = Math.min(1, sensorAmt);
+      nodeMat.opacity = Math.min(1, pipeAmt);
+      beadMat.opacity = Math.min(0.92, anyFlow * 0.9);
 
-      const posAttr = pGeo.getAttribute("position") as THREE.BufferAttribute;
-      for (let i = 0; i < count; i++) {
-        const u = (phases[i] + t * 0.22) % 1;
-        const x = -1.5 + u * 3.4;
-        const baseY = pipeAmt > 0.2 ? 0.75 + Math.sin(u * 5.0) * 0.14 : Math.sin(u * 8 + i) * 0.22;
-        const wave = driftAmt * Math.sin(u * 14 + t * 6 + i) * 0.32;
-        posAttr.setXYZ(i, x, baseY + wave, 0.35 * pipeAmt + Math.cos(u * 6 + i) * 0.14);
+      colTmp.copy(colData).lerp(colDrift, Math.min(1, driftAmt));
+      beadMat.color.copy(colTmp);
+
+      if (beads.visible) {
+        for (let i = 0; i < count; i++) {
+          const u = (phases[i] + t * 0.24) % 1;
+          const x = -1.35 + u * 2.85;
+          const baseY = pipeAmt > 0.25 ? 0.68 + Math.sin(u * 4.0) * 0.1 : Math.cos(lanes[i] + u * 4.0) * 0.27;
+          const baseZ = pipeAmt > 0.25 ? 0.18 : Math.sin(lanes[i] + u * 4.0) * 0.27;
+          const wave = driftAmt * Math.sin(u * 12.0 + t * 5.0 + i) * 0.18;
+          dummy.position.set(x, baseY + wave, baseZ);
+          dummy.scale.setScalar(1.0);
+          dummy.updateMatrix();
+          beads.setMatrixAt(i, dummy.matrix);
+        }
+        beads.instanceMatrix.needsUpdate = true;
       }
-      posAttr.needsUpdate = true;
 
       for (let i = 0; i < nodes.length; i++) {
-        nodes[i].rotation.y = t * 0.9 + i;
+        nodes[i].rotation.z = t * 0.8 + i;
       }
     },
   };
