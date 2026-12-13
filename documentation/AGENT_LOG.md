@@ -55,3 +55,10 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **Created:** `tests/test_nodered_bounds.py` asserting `flows.json` matches `compute_bounds(margin=1.0)`, 0% of `test_FD001.txt` rows rejected clean or under `--drift` (`+2.5σ` and `+4.0σ`), and `s4=9999.0` rejected.
 - **Updated:** `infrastructure/README.md` for TLS-only port `8883`, `make_certs.sh`, MQTT users/ACLs (`replay`, `nodered`, `health`), and new `.env` keys.
 - **Accept check:** `pytest -q tests/test_nodered_bounds.py tests/test_infrastructure_integration.py -k nodered` → `3 passed` (7.80s).
+
+## A8 — Hygiene
+
+- **Updated:** `docker-compose.yml` — pinned `grafana/grafana:13.3.2` and `nodered/node-red:5.0.10` (no `latest`), added `KAFKA_HEAP_OPTS="-Xms512m -Xmx1g"`, set MLflow `--workers 1`, and added `mem_limit` to every service (`mosquitto: 256m`, `kafka: 1536m`, `influxdb: 1024m`, `grafana: 512m`, `mlflow: 1536m`, `fastapi: 1536m`, `nodered: 384m`, `consumer: 768m`; total limits `7.5 GiB` ≤ 10 GB; host WSL2 `MemTotal`: `7.44 GiB`).
+- **Created:** `evaluation/results_table.py` generating one canonical FD001 table from `artifacts/reference_fd001/comparison.json`, `artifacts/lstm/metrics.json`, and `artifacts/lstm_official/comparison.json`.
+- **Updated:** `README.md` (canonical table + measured RAM during replay: **1.32 GiB** total across all 8 containers) and `c:\IoT-Cloud-project\Explanation.txt` (aligned with XGBoost 5-fold champion at 10.786 RMSE vs LSTM v6 at 14.323 RMSE).
+- **Accept check:** `docker compose config --quiet` passed; `docker stats --no-stream` during 30-cycle replay measured `1.32 GiB`; `pytest -q tests` initially surfaced MLflow OOM at 2 workers / 1024m, fixed with `--workers 1` and `mem_limit: 1536m`, after which `test_student_a_pipeline.py` passed (`4 passed`).

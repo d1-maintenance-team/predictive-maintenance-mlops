@@ -4,6 +4,7 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: d1-pm-mosquitto
+    mem_limit: 256m
     entrypoint: ["/bin/sh", "/mosquitto/config/entrypoint.sh"]
     ports:
       - "${MOSQUITTO_TLS_PORT:-8883}:8883"
@@ -28,9 +29,11 @@ services:
   kafka:
     image: apache/kafka:3.9.0
     container_name: d1-pm-kafka
+    mem_limit: 1536m
     ports:
       - "${KAFKA_PORT:-9092}:9092"
     environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g"
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093,EXTERNAL://:9092
@@ -57,6 +60,7 @@ services:
   influxdb:
     image: influxdb:2.7
     container_name: d1-pm-influxdb
+    mem_limit: 1024m
     ports:
       - "${INFLUX_PORT:-8086}:8086"
     environment:
@@ -78,8 +82,9 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.3.2
     container_name: d1-pm-grafana
+    mem_limit: 512m
     ports:
       - "${GRAFANA_PORT:-3000}:3000"
     environment:
@@ -106,9 +111,10 @@ services:
   mlflow:
     image: ghcr.io/mlflow/mlflow:v3.18.0
     container_name: d1-pm-mlflow
+    mem_limit: 1536m
     ports:
       - "${MLFLOW_PORT:-5000}:5000"
-    command: mlflow server --allowed-hosts "mlflow:5000,localhost:5000,127.0.0.1:5000" --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root mlflow-artifacts:/ --artifacts-destination /mlflow/artifacts --serve-artifacts
+    command: mlflow server --workers 1 --allowed-hosts "mlflow:5000,localhost:5000,127.0.0.1:5000" --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root mlflow-artifacts:/ --artifacts-destination /mlflow/artifacts --serve-artifacts
     volumes:
       - mlflow_data:/mlflow
     healthcheck:
@@ -122,6 +128,7 @@ services:
   fastapi:
     build: .
     container_name: d1-pm-fastapi
+    mem_limit: 1536m
     ports:
       - "${FASTAPI_PORT:-8000}:8000"
     environment:
@@ -150,8 +157,9 @@ services:
     restart: unless-stopped
 
   nodered:
-    image: nodered/node-red:latest
+    image: nodered/node-red:5.0.10
     container_name: d1-pm-nodered
+    mem_limit: 384m
     ports:
       - "${NODERED_PORT:-1881}:1880"
     environment:
@@ -179,6 +187,7 @@ services:
   consumer:
     build: .
     container_name: d1-pm-consumer
+    mem_limit: 768m
     command: python -m streaming.consumer
     environment:
       KAFKA_BOOTSTRAP: kafka:29092

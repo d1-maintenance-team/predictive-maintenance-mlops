@@ -28,7 +28,19 @@ flowchart LR
 
 ## Scores and evaluation
 
-The existing five-member XGBoost bundle scored RMSE 10.786 cycles and NASA score 168.821 on the official FD001 test using outputs clipped to 0–130. The archived LSTM scored 14.323 and 305.490. A new CPU-budgeted LSTM candidate scored 15.644 and 319.030. The official test was already known during this project. See `artifacts/lstm_official/` for per-engine predictions and `artifacts/lstm_study/` for the nested validation records, uncertainty intervals, configurations and plots. These generated artifacts are local and ignored by Git.
+Generated from saved artifacts via `python -m evaluation.results_table`:
+
+| Model | RUL Cap | Test RMSE | Test MAE | NASA Score | Overestimation % | Artifact |
+|---|---:|---:|---:|---:|---:|---|
+| XGBoost 5-fold ensemble (champion) | 130 | 10.786 | 8.204 | 168.82 | 53.0% | `artifacts/reference_fd001/comparison.json` |
+| Conv1D-BiLSTM-Attention 5-fold (archived v6) | 125 | 14.323 | 10.836 | 305.49 | 47.0% | `artifacts/lstm/metrics.json` |
+| LSTM nested CPU-study candidate (8 epochs) | 125 | 15.644 | 11.637 | 319.03 | 28.0% | `artifacts/lstm_official/comparison.json` |
+
+The official test was already known during this project. See `artifacts/lstm_official/` for per-engine predictions and `artifacts/lstm_study/` for the nested validation records, uncertainty intervals, configurations and plots. These generated artifacts are local and ignored by Git.
+
+### Resource footprint (measured during live replay)
+
+All Compose images are pinned (`grafana/grafana:13.3.2`, `nodered/node-red:5.0.10`, `apache/kafka:3.9.0` with `KAFKA_HEAP_OPTS="-Xms512m -Xmx1g"`, `influxdb:2.7`, `ghcr.io/mlflow/mlflow:v3.18.0` with `--workers 1`, `eclipse-mosquitto:2`) and capped with per-service `mem_limit` totaling `7.5 GiB`. Measured via `docker stats --no-stream` during a 30-cycle replay: **1.32 GiB total** (`kafka` 402.5 MiB, `fastapi` 322.9 MiB, `grafana` 295.1 MiB, `mlflow` 111.3 MiB, `consumer` 86.9 MiB, `influxdb` 68.2 MiB, `nodered` 64.7 MiB, `mosquitto` 3.1 MiB) — well under the 10 GB budget (host WSL2 `MemTotal`: 7.44 GiB).
 
 On five outer engine folds with ten synthetic cut points per engine, XGBoost achieved RMSE 11.798 and mean NASA penalty 2.188. The LSTM achieved 14.059 and 2.999. The LSTM minus XGBoost bootstrap interval for RMSE was 1.469–3.067 cycles. These validation scores use synthetic cuts and are separate from the official test sum. The LSTM study used a reduced CPU budget of eight epochs and staged experiments.
 
