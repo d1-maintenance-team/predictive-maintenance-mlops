@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One-command live drift demo (§15.3): injects a drift scenario into the live monitoring window,
     runs the Evidently drift check + retraining gate, or resets back to the clean stable baseline.

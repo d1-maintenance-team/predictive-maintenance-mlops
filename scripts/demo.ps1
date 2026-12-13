@@ -1,4 +1,4 @@
-﻿# One-command ARGUS-X demo (F10): checks env/certs, starts stack, runs normal + drift replays, prints URLs.
+# One-command ARGUS-X demo (F10): checks env/certs, starts stack, runs normal + drift replays, prints URLs.
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
