@@ -1,0 +1,6 @@
+{
+  "critical": 20.0,
+  "warning": 50.0,
+  "rul_cap": 130,
+  "status_field": "predicted_rul"
+}

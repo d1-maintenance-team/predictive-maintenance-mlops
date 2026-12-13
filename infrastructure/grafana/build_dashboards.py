@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from api.brand import PROJECT_NAME, PROJECT_SLOGAN  # noqa: E402
+from ml.common.health import load_thresholds as _load_shared_thresholds  # noqa: E402
 
 PROV_DIR = ROOT / "infrastructure" / "grafana" / "provisioning"
 DASH_DIR, ALERT_DIR = PROV_DIR / "dashboards", PROV_DIR / "alerting"
@@ -32,9 +33,8 @@ def _load_thresholds() -> tuple[int, int]:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip())
-    crit = int(float(os.getenv("RUL_CRITICAL", os.getenv("RUL_CRITICAL_THRESHOLD", "20"))))
-    warn = int(float(os.getenv("RUL_WARNING", os.getenv("RUL_WARNING_THRESHOLD", "50"))))
-    return crit, warn
+    cfg = _load_shared_thresholds()
+    return int(float(cfg["critical"])), int(float(cfg["warning"]))
 
 
 def _engine_ids(filename: str) -> list[int]:

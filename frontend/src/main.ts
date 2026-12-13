@@ -5,6 +5,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 
+import thresholdsConfig from "../../config/thresholds.json";
 import { PROJECT_NAME, PROJECT_SLOGAN } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
 import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
@@ -27,6 +28,7 @@ interface FleetRow {
   rul_low?: number | null;
   rul_high?: number | null;
   status: string;
+  uncertainty_flag?: string;
   recommended_action?: string;
 }
 
@@ -47,7 +49,11 @@ const loader = initLoader();
 let currentLang: Lang = "fr";
 let selectedEngineId = 31;
 let grafanaPort = 3000;
-let thresholds = { critical: 20, warning: 50, rul_cap: 130 };
+let thresholds = {
+  critical: Number(thresholdsConfig.critical ?? 20),
+  warning: Number(thresholdsConfig.warning ?? 50),
+  rul_cap: Number(thresholdsConfig.rul_cap ?? 130),
+};
 let fleetMap = new Map<number, FleetRow>();
 let turbofanRig: TurbofanRig | null = null;
 let lastDrift: { dataset_drift?: number | boolean; n_drifted?: number; drift_share?: number; promoted?: number } | null = null;
@@ -117,7 +123,11 @@ function updateHpcFromSelection(): void {
     stEl.className = `status-chip status-${st.toLowerCase()}`;
   }
   if (actEl) {
-    actEl.textContent = row.recommended_action ? `${row.recommended_action} · cycle ${row.cycle}` : `cycle ${row.cycle}`;
+    const parts: string[] = [];
+    if (row.recommended_action) parts.push(row.recommended_action);
+    parts.push(`cycle ${row.cycle}`);
+    if (row.uncertainty_flag) parts.push(row.uncertainty_flag);
+    actEl.textContent = parts.join(" · ");
   }
 }
 
@@ -234,14 +244,38 @@ async function hydrateLiveData(): Promise<void> {
       lastDrift = await driftRes.json();
     }
 
-    if (alertsRes.ok) {
-      const al = await alertsRes.json();
-      const ul = document.getElementById("alerts-list");
-      if (ul) {
+    const ul = document.getElementById("alerts-list");
+    if (ul) {
+      const critEngines = Array.from(fleetMap.values())
+        .filter((r) => r.status.toUpperCase() === "CRITICAL")
+        .sort((a, b) => a.predicted_rul - b.predicted_rul)
+        .slice(0, 4);
+      if (critEngines.length) {
+        ul.innerHTML = critEngines
+          .map(
+            (e) =>
+              `<li><button type="button" class="alert-pick" data-engine-id="${e.engine_id}">Moteur ${e.engine_id} — RUL ${e.predicted_rul.toFixed(1)} — critique</button></li>`
+          )
+          .join("");
+        ul.querySelectorAll<HTMLButtonElement>(".alert-pick").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const eid = Number(btn.dataset.engineId);
+            if (!Number.isFinite(eid)) return;
+            selectedEngineId = eid;
+            const sel = document.getElementById("engine-select") as HTMLSelectElement | null;
+            if (sel) sel.value = String(eid);
+            updateHpcFromSelection();
+            void loadEngineHistory(eid);
+          });
+        });
+      } else if (alertsRes.ok) {
+        const al = await alertsRes.json();
         const rows = (al.alerts ?? []).slice(0, 3);
         ul.innerHTML = rows.length
           ? rows.map((a: { title?: string }) => `<li>${a.title || "Alerte"}</li>`).join("")
           : `<li class="empty">${TRANSLATIONS[currentLang].noAlerts}</li>`;
+      } else {
+        ul.innerHTML = `<li class="empty">${TRANSLATIONS[currentLang].noAlerts}</li>`;
       }
     }
 

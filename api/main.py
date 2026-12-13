@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from api.brand import PROJECT_NAME, PROJECT_SLOGAN
 from api.maintenance import build_maintenance_plan, recommend_action
+from ml.common.health import classify, load_thresholds
 from ml.common.labels import USEFUL_SENSORS
 from ml.lstm.predict import LSTMInferenceBundle
 from ml.xgboost.predict import XGBoostInferenceBundle
@@ -31,8 +32,9 @@ MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_champion@pro
 PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
 MODEL_BACKEND = os.getenv("MODEL_BACKEND", "auto").lower()
 XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/final_ensemble"))
-WARNING_THRESHOLD = float(os.getenv("RUL_WARNING", os.getenv("RUL_WARNING_THRESHOLD", "50.0")))
-CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL", os.getenv("RUL_CRITICAL_THRESHOLD", "20.0")))
+_THRESHOLDS = load_thresholds()
+WARNING_THRESHOLD = float(_THRESHOLDS["warning"])
+CRITICAL_THRESHOLD = float(_THRESHOLDS["critical"])
 
 
 def _verify_api_key(x_api_key: str | None, authorization: str | None) -> None:
@@ -207,6 +209,7 @@ class PredictResponse(BaseModel):
     rul_high: float | None = None
     status: Literal["NORMAL", "WARNING", "CRITICAL"]
     status_code: int
+    uncertainty_flag: str = ""
     recommended_action: str = "monitor"
     top_factors: list[dict[str, Any]] | None = None
     latency_ms: float
@@ -258,12 +261,9 @@ def publish_telemetry(event: TelemetryEnvelope) -> dict:
         raise HTTPException(status_code=503, detail=f"Kafka publish failed: {exc}") from exc
 
 
-def _classify_health(rul: float) -> tuple[Literal["NORMAL", "WARNING", "CRITICAL"], int]:
-    if rul < CRITICAL_THRESHOLD:
-        return "CRITICAL", 2
-    if rul < WARNING_THRESHOLD:
-        return "WARNING", 1
-    return "NORMAL", 0
+def _classify_health(rul: float, rul_low: float | None = None) -> tuple[Literal["NORMAL", "WARNING", "CRITICAL"], int, str]:
+    d = classify(rul, rul_low, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
+    return d.status, d.status_code, d.uncertainty_flag
 
 
 @app.get("/health")
@@ -322,9 +322,8 @@ def predict(req: PredictRequest, explain: bool = False) -> PredictResponse:
         top_factors = bundle.explain_from_dataframe(df) if (explain and hasattr(bundle, "explain_from_dataframe")) else None
         model_type = str(bundle.config.get("model_type", "lstm"))
 
-    effective_rul = rul_low if rul_low is not None else rul
-    status, status_code = _classify_health(effective_rul)
-    action = recommend_action(effective_rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
+    status, status_code, uncertainty_flag = _classify_health(rul, rul_low)
+    action = recommend_action(rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     with _lock:
@@ -344,6 +343,7 @@ def predict(req: PredictRequest, explain: bool = False) -> PredictResponse:
         rul_high=round(rul_high, 2) if rul_high is not None else None,
         status=status,
         status_code=status_code,
+        uncertainty_flag=uncertainty_flag,
         recommended_action=action,
         top_factors=top_factors,
         latency_ms=latency_ms,
@@ -410,9 +410,8 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
         if int(cyc) not in pred_map:
             continue
         rul, rul_low, rul_high = pred_map[int(cyc)]
-        effective_rul = rul_low if rul_low is not None else rul
-        status, status_code = _classify_health(effective_rul)
-        action = recommend_action(effective_rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
+        status, status_code, uncertainty_flag = _classify_health(rul, rul_low)
+        action = recommend_action(rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
         with _lock:
             n = _stats["predictions_total"] + 1
             _stats["avg_latency_ms"] = round((_stats["avg_latency_ms"] * (n - 1) + per_item_ms) / n, 2)
@@ -430,6 +429,7 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
                 rul_high=round(float(rul_high), 2) if rul_high is not None else None,
                 status=status,
                 status_code=status_code,
+                uncertainty_flag=uncertainty_flag,
                 recommended_action=action,
                 latency_ms=per_item_ms,
                 model_type=model_type,
@@ -555,7 +555,7 @@ def get_fleet(dataset: Literal["test", "train"] = "test") -> dict:
                             "predicted_rul": round(rul, 2),
                             "rul_low": round(float(rul_low), 2) if rul_low is not None else None,
                             "rul_high": round(float(rul_high), 2) if rul_high is not None else None,
-                            "status": str(rec.values.get("status", _classify_health(rul)[0])),
+                            "status": str(rec.values.get("status", _classify_health(rul, rul_low)[0])),
                             "model_version": str(rec.values.get("model_version", "")),
                             "time": rec.get_time().isoformat() if rec.get_time() else None,
                         })

@@ -77,6 +77,16 @@ Grafana is provisioned from `infrastructure/grafana/`. MLflow and InfluxDB use D
 
 The engine drawing is a schematic built in the project. Its compressor location is illustrative. The dashboard shows simulated C-MAPSS data and RUL predictions in cycles.
 
+## Unified health status rule (§15.1)
+
+Every component (FastAPI `/predict`, `/api/fleet`, `/api/maintenance-plan`, Kafka consumer InfluxDB tags, Grafana alerts/stats/tables, and the ARGUS-X frontend) shares one threshold file (`config/thresholds.json`) and one classifier (`ml/common/health.py:classify`):
+
+- `predicted_rul < 20` → **CRITICAL** (code `2`, action: `inspect now`)
+- `20 <= predicted_rul < 50` → **WARNING** (code `1`, action: `plan within N cycles`)
+- `predicted_rul >= 50` → **NORMAL** (code `0`, action: `monitor`)
+
+The ensemble interval (`rul_low`–`rul_high`) is displayed as an uncertainty band; when `rul_low` crosses a stricter threshold than `predicted_rul`, a separate flag (`à surveiller (incertitude)`) is attached without changing the primary `status`.
+
 ## Tests
 
 Run `python -m pytest -q tests --disable-warnings` with the dependencies in `requirements.txt` and the Compose stack running. The integration suite skips restart checks by default. Set `RUN_DOCKER_RESTART_TESTS=1` to exercise service and stack restart while preserving volumes. See the two roadmaps in `documentation/` for the full experimental scope.

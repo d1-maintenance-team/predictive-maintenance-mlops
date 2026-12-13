@@ -659,12 +659,19 @@ p {
   font-size: 0.82rem;
 }
 .alerts-list li {
-  padding: 0.38rem 0.65rem;
+  padding: 0.35rem 0.65rem;
   border-left: 3px solid var(--critical);
   background: #FFE3D6;
   color: #8B2E3D;
   font-weight: 600;
 }
+.alert-pick {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+}
+.alert-pick:hover { text-decoration: underline; }
 .alerts-list li.empty {
   border-left-color: var(--border);
   background: transparent;

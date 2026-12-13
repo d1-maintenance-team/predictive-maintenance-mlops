@@ -1,6 +1,6 @@
 FROM node:20-alpine AS frontend-builder
 WORKDIR /frontend
-COPY config/brand.json /config/brand.json
+COPY config /config
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend ./

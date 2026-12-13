@@ -15,17 +15,20 @@ def test_f7_recommend_action_boundaries() -> None:
     assert recommend_action(120.0, 20.0, 50.0) == "monitor"
 
 
-def test_f7_build_maintenance_plan_sorts_by_rul_low() -> None:
+def test_f7_build_maintenance_plan_sorts_by_predicted_rul() -> None:
     rows = [
         {"engine_id": 1, "predicted_rul": 40.0, "rul_low": 35.0},
         {"engine_id": 2, "predicted_rul": 25.0, "rul_low": 18.0},
         {"engine_id": 3, "predicted_rul": 80.0, "rul_low": 72.0},
+        {"engine_id": 4, "predicted_rul": 15.0, "rul_low": 12.0},
     ]
     plan = build_maintenance_plan(rows, critical=20.0, warning=50.0)
-    assert [p["engine_id"] for p in plan] == [2, 1, 3]
-    assert plan[0]["recommended_action"] == "inspect now"
-    assert plan[1]["recommended_action"] == "plan within 35 cycles"
-    assert plan[2]["recommended_action"] == "monitor"
+    assert [p["engine_id"] for p in plan] == [4, 2, 1, 3]
+    assert plan[0]["status"] == "CRITICAL" and plan[0]["recommended_action"] == "inspect now"
+    assert plan[1]["status"] == "WARNING" and plan[1]["recommended_action"] == "plan within 25 cycles"
+    assert plan[1]["uncertainty_flag"] == "à surveiller (incertitude)"
+    assert plan[2]["status"] == "WARNING" and plan[2]["recommended_action"] == "plan within 40 cycles"
+    assert plan[3]["status"] == "NORMAL" and plan[3]["recommended_action"] == "monitor"
 
 
 def test_f1_monitoring_truth_table_and_point_fields() -> None:
