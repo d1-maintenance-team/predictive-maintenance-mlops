@@ -388,6 +388,7 @@ function init3D(): void {
     leaderLines[key] = line;
   }
 
+  let engineReady = false;
   let camCurve: THREE.CatmullRomCurve3 | null = null;
   let lookCurve: THREE.CatmullRomCurve3 | null = null;
 
@@ -395,14 +396,14 @@ function init3D(): void {
     const k = (f.radius * 0.9) / 0.505; // turbofan fan-tip radius is 0.505 in its own units
     engine.position.copy(f.anchor);
     engine.scale.set(k * 0.78, k, k); // shorten the core so every blade row stays inside the A320 nacelle
-    engine.visible = true;
+    engineReady = true;
     const A = f.anchor;
     const r = (x: number, y: number, z: number) => new THREE.Vector3(A.x + x * k, A.y + y * k, A.z + z * k);
 
     // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
     camCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-13.5, -1.6, 16.5), // 0 hero, front three-quarter, slightly below
+        new THREE.Vector3(-16.0, -1.9, 19.5), // 0 hero, front three-quarter, slightly below
         new THREE.Vector3(-8.5, -1.0, 11.0), // 1 closing in
         r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
         r(-0.25, 0.45, 3.4), //                  3 HPC close-up
@@ -417,7 +418,7 @@ function init3D(): void {
     );
     lookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-4.6, -0.2, 1.0),
+        new THREE.Vector3(-3.4, -0.2, 1.0),
         new THREE.Vector3(A.x * 0.6, A.y * 0.6, A.z * 0.6),
         r(0, 0, 0),
         r(-0.06, 0, 0),
@@ -497,8 +498,11 @@ function init3D(): void {
     flight.rotation.y = air * Math.sin(t * 0.17) * 0.02;
     flight.position.y = air * Math.sin(t * 0.55) * 0.09;
 
-    airplane.setCutaway(seg(p, 0.15, 0.24));
+    const cutAmt = seg(p, 0.15, 0.24);
+    airplane.setCutaway(cutAmt);
+    engine.visible = engineReady && cutAmt > 0.02; // cutaway turbofan only once the nacelle opens
     const spin = reduced ? 1.2 : 9.0; // rad/s, fan visibly turning
+    airplane.setFanAngle(t * spin);
     for (const g of turbofan.spinningGroups) g.rotation.x = t * spin;
 
     turbofan.setFocusHpc(Math.max(seg(p, 0.28, 0.38) * (1 - seg(p, 0.47, 0.55)), seg(p, 0.86, 0.94)));
@@ -515,8 +519,8 @@ function init3D(): void {
       camera.position.copy(camPos);
       camera.lookAt(lookAtPos);
     } else {
-      camera.position.set(-13.5, -1.6, 16.5);
-      camera.lookAt(-4.6, -0.2, 1.0);
+      camera.position.set(-16.0, -1.9, 19.5);
+      camera.lookAt(-3.4, -0.2, 1.0);
     }
     renderer.render(scene, camera);
 
@@ -526,7 +530,7 @@ function init3D(): void {
       const el = labelEls[key];
       const line = leaderLines[key];
       if (!obj || !el || !line) continue;
-      if (labelsOp < 0.05 || !engine.visible) {
+      if (labelsOp < 0.05 || !engineReady) {
         el.style.opacity = "0";
         line.setAttribute("opacity", "0");
         continue;
