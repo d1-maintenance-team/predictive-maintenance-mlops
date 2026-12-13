@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from api.maintenance import build_maintenance_plan, recommend_action
 from ml.common.labels import USEFUL_SENSORS
 from ml.lstm.predict import LSTMInferenceBundle
 from ml.xgboost.predict import XGBoostInferenceBundle
@@ -190,8 +191,11 @@ class PredictResponse(BaseModel):
     engine_id: int
     cycle: int
     predicted_rul: float
+    rul_low: float | None = None
+    rul_high: float | None = None
     status: Literal["NORMAL", "WARNING", "CRITICAL"]
     status_code: int
+    recommended_action: str = "monitor"
     latency_ms: float
     model_type: str
     model_version: str
@@ -297,10 +301,16 @@ def predict(req: PredictRequest) -> PredictResponse:
         raise HTTPException(status_code=422, detail=f"Missing sensor columns: {missing}")
 
     with _lock:
-        rul = bundle.predict_from_dataframe(df)
+        if hasattr(bundle, "predict_with_uncertainty"):
+            rul, rul_low, rul_high = bundle.predict_with_uncertainty(df)
+        else:
+            rul = bundle.predict_from_dataframe(df)
+            rul_low, rul_high = None, None
         model_type = str(bundle.config.get("model_type", "lstm"))
 
-    status, status_code = _classify_health(rul)
+    effective_rul = rul_low if rul_low is not None else rul
+    status, status_code = _classify_health(effective_rul)
+    action = recommend_action(effective_rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     with _lock:
@@ -316,8 +326,11 @@ def predict(req: PredictRequest) -> PredictResponse:
         engine_id=req.engine_id,
         cycle=req.cycle,
         predicted_rul=round(rul, 2),
+        rul_low=round(rul_low, 2) if rul_low is not None else None,
+        rul_high=round(rul_high, 2) if rul_high is not None else None,
         status=status,
         status_code=status_code,
+        recommended_action=action,
         latency_ms=latency_ms,
         model_type=model_type,
         model_version=str(bundle.config.get("model_version", model_type)),
@@ -360,14 +373,16 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
     with _lock:
         model_type = str(bundle.config.get("model_type", "lstm"))
         model_version = str(bundle.config.get("model_version", model_type))
-        if hasattr(bundle, "predict_trajectory"):
-            pred_map = bundle.predict_trajectory(df, req.target_cycles)
+        if hasattr(bundle, "predict_trajectory_with_uncertainty"):
+            pred_map = bundle.predict_trajectory_with_uncertainty(df, req.target_cycles)
+        elif hasattr(bundle, "predict_trajectory"):
+            pred_map = {c: (p, None, None) for c, p in bundle.predict_trajectory(df, req.target_cycles).items()}
         else:
             pred_map = {}
             for cyc in req.target_cycles:
                 sub = df[df["cycle"] <= cyc]
                 if not sub.empty:
-                    pred_map[int(cyc)] = bundle.predict_from_dataframe(sub)
+                    pred_map[int(cyc)] = (bundle.predict_from_dataframe(sub), None, None)
 
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     per_item_ms = round(elapsed_ms / max(1, len(pred_map)), 2)
@@ -375,8 +390,10 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
     for cyc in req.target_cycles:
         if int(cyc) not in pred_map:
             continue
-        rul = float(pred_map[int(cyc)])
-        status, status_code = _classify_health(rul)
+        rul, rul_low, rul_high = pred_map[int(cyc)]
+        effective_rul = rul_low if rul_low is not None else rul
+        status, status_code = _classify_health(effective_rul)
+        action = recommend_action(effective_rul, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
         with _lock:
             n = _stats["predictions_total"] + 1
             _stats["avg_latency_ms"] = round((_stats["avg_latency_ms"] * (n - 1) + per_item_ms) / n, 2)
@@ -389,9 +406,12 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
             PredictResponse(
                 engine_id=req.engine_id,
                 cycle=int(cyc),
-                predicted_rul=round(rul, 2),
+                predicted_rul=round(float(rul), 2),
+                rul_low=round(float(rul_low), 2) if rul_low is not None else None,
+                rul_high=round(float(rul_high), 2) if rul_high is not None else None,
                 status=status,
                 status_code=status_code,
+                recommended_action=action,
                 latency_ms=per_item_ms,
                 model_type=model_type,
                 model_version=model_version,
@@ -518,7 +538,7 @@ def get_fleet(dataset: Literal["test", "train"] = "test") -> dict:
         except Exception as exc:
             print(f"[FastAPI] /api/fleet query error: {exc}")
 
-    engines.sort(key=lambda r: r["predicted_rul"])
+    plan = build_maintenance_plan(engines, critical=CRITICAL_THRESHOLD, warning=WARNING_THRESHOLD)
     rul_cap = 130
     try:
         rul_cap = int(get_bundle().config.get("rul_cap", 130))
@@ -526,14 +546,26 @@ def get_fleet(dataset: Literal["test", "train"] = "test") -> dict:
         pass
     return {
         "dataset": dataset,
-        "count": len(engines),
+        "count": len(plan),
         "grafana_port": int(os.getenv("GRAFANA_PORT", "3000")),
         "thresholds": {
             "critical": CRITICAL_THRESHOLD,
             "warning": WARNING_THRESHOLD,
             "rul_cap": rul_cap,
         },
-        "engines": engines,
+        "engines": plan,
+    }
+
+
+@app.get("/api/maintenance-plan")
+def get_maintenance_plan(dataset: Literal["test", "train"] = "test") -> dict:
+    """Engines sorted by conservative `rul_low` with recommended maintenance actions (F7)."""
+    fleet = get_fleet(dataset=dataset)
+    return {
+        "dataset": dataset,
+        "thresholds": fleet["thresholds"],
+        "count": fleet["count"],
+        "plan": fleet["engines"],
     }
 
 

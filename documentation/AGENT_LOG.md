@@ -145,3 +145,9 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
   - Added `GET /api/fleet`, `GET /api/engine/{id}/history`, `GET /api/model-card`, `GET /api/drift`, `GET /legacy`, and `StaticFiles` serving `frontend/dist` at `/`.
   - Captured Playwright screenshots of scenes 0, 3, 6, 8 into `documentation/evidence/frontend_scene_{0,3,6,8}.png` (0 console errors, live RUL `8.5` for engine 31, Grafana link verified).
   - Full suite after C+D: `45 passed, 1 skipped, 2 warnings in 99.43s`.
+
+## Workstream F — Core Improvements (F1, F2, F7)
+- **F1 (Live Accuracy Monitoring):** Added monitoring-only `load_monitoring_truth_table()` in `streaming/consumer.py` writing `true_rul`, `abs_error`, and `sq_error` for `dataset="test"` only (never passed to models, scalers, or retraining). Added "RMSE en direct (test)" stat and `true_rul` series to Grafana Fleet Health (`build_dashboards.py`).
+- **F2 (Prediction Uncertainty):** Added `predict_with_uncertainty` and `predict_trajectory_with_uncertainty` (`mean ± 1.645 * std` clipped to `[0, cap]`) in `ml/xgboost/predict.py`, exposed `rul_low` / `rul_high` in FastAPI `/predict` and `/predict/trajectory`, switched status classification conservatively to `rul_low`, and wrote uncertainty bounds to InfluxDB & Grafana.
+- **F7 (Maintenance Decision Layer):** Added `api/maintenance.py` (`recommend_action` + `build_maintenance_plan`) and `GET /api/maintenance-plan` sharing B4 thresholds (`inspect now` < 20, `plan within X cycles` < 50, `monitor` >= 50).
+- **Verification:** `tests/test_workstream_f_core.py` + full suite → `48 passed, 1 skipped, 2 warnings in 94.72s`; `build_dashboards.py --check` OK.

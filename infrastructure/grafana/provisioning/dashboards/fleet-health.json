@@ -119,7 +119,7 @@
       "description": "Nombre de moteurs distincts ayant au moins une prédiction.",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 5,
         "x": 0,
         "y": 3
       },
@@ -172,8 +172,8 @@
       "description": "Nombre de moteurs dont la dernière RUL est inférieure à 20 cycles.",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 5,
+        "x": 5,
         "y": 3
       },
       "datasource": {
@@ -229,8 +229,8 @@
       "description": "Plus faible RUL prédite actuellement sur la flotte sélectionnée.",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
+        "w": 5,
+        "x": 10,
         "y": 3
       },
       "datasource": {
@@ -286,12 +286,12 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Dérive des données (capteurs / 14)",
+      "title": "Dérive (capteurs / 14)",
       "description": "Nombre de capteurs en dérive sur 14 mesuré par Evidently.",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 5,
+        "x": 15,
         "y": 3
       },
       "datasource": {
@@ -345,10 +345,71 @@
       }
     },
     {
+      "id": 9,
+      "type": "stat",
+      "title": "RMSE en direct (test)",
+      "description": "RMSE en direct calculée uniquement à des fins de suivi (F1, vérité terrain jamais transmise au modèle).",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"sq_error\") |> group() |> mean() |> map(fn: (r) => ({r with _value: math.sqrt(x: r._value)}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "En attente de données — lancez le replay",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 15
+              },
+              {
+                "color": "red",
+                "value": 25
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
       "id": 6,
       "type": "xychart",
-      "title": "RUL prédite selon le cycle",
-      "description": "Évolution de la RUL prédite en fonction du cycle physique par moteur.",
+      "title": "RUL prédite vs réelle selon le cycle",
+      "description": "Évolution de la RUL prédite, bande d'incertitude (F2) et vérité terrain (F1) selon le cycle.",
       "gridPos": {
         "h": 10,
         "w": 15,
@@ -365,7 +426,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\")) |> pivot(rowKey: [\"_time\", \"engine_id\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"cycle\"]) |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\"])",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"true_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"cycle\"]) |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"true_rul\", \"rul_low\", \"rul_high\"])",
           "refId": "A"
         }
       ],
@@ -500,7 +561,7 @@
       "id": 8,
       "type": "table",
       "title": "File de maintenance",
-      "description": "Moteurs triés par RUL croissante avec dernier cycle, statut et version du modèle.",
+      "description": "Moteurs triés par RUL croissante avec bande d'incertitude (F2), cycle, statut et version du modèle.",
       "gridPos": {
         "h": 9,
         "w": 24,
@@ -517,7 +578,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"status\", \"model_version\"]) |> sort(columns: [\"predicted_rul\"])",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"rul_low\", \"rul_high\", \"status\", \"model_version\"]) |> sort(columns: [\"predicted_rul\"])",
           "refId": "A"
         }
       ],

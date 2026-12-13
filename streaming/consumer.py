@@ -45,6 +45,32 @@ class LiveWindowRecorder:
             self._since_flush = 0
 
 
+def load_monitoring_truth_table(data_dir: str | Path = "data") -> dict[int, tuple[int, float]]:
+    """Monitoring-only truth lookup for FD001 test engines (F1).
+
+    Returns {engine_id: (last_cycle, final_rul)} so true_rul(cycle) = final_rul + (last_cycle - cycle).
+    NEVER passed to models, scalers, or retraining.
+    """
+    d = Path(data_dir)
+    test_path = d / "test_FD001.txt"
+    rul_path = d / "RUL_FD001.txt"
+    if not test_path.exists() or not rul_path.exists():
+        return {}
+    max_cycles: dict[int, int] = {}
+    for line in test_path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].isdigit():
+            eid, cyc = int(parts[0]), int(parts[1])
+            if cyc > max_cycles.get(eid, 0):
+                max_cycles[eid] = cyc
+    ruls = [float(x) for x in rul_path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    table: dict[int, tuple[int, float]] = {}
+    for idx, final_rul in enumerate(ruls, start=1):
+        if idx in max_cycles:
+            table[idx] = (max_cycles[idx], final_rul)
+    return table
+
+
 def build_influx_point(
     engine_id: int,
     cycle: int,
@@ -53,7 +79,9 @@ def build_influx_point(
     event_lag_s: float,
     is_padded: bool = False,
     dataset: str = "test",
+    truth_table: dict[int, tuple[int, float]] | None = None,
 ) -> Point:
+    pred_rul = float(prediction["predicted_rul"])
     pt = (
         Point("engine_health")
         .tag("dataset", str(dataset))
@@ -61,12 +89,21 @@ def build_influx_point(
         .tag("status", str(prediction["status"]))
         .tag("model_version", str(prediction.get("model_version", "unknown")))
         .field("cycle", int(cycle))
-        .field("predicted_rul", float(prediction["predicted_rul"]))
+        .field("predicted_rul", pred_rul)
         .field("status_code", int(prediction["status_code"]))
         .field("is_padded", int(is_padded))
         .field("latency_ms", float(prediction.get("latency_ms", 0.0)))
         .field("event_lag_s", float(event_lag_s))
     )
+    if prediction.get("rul_low") is not None:
+        pt = pt.field("rul_low", float(prediction["rul_low"]))
+    if prediction.get("rul_high") is not None:
+        pt = pt.field("rul_high", float(prediction["rul_high"]))
+    if dataset == "test" and truth_table and engine_id in truth_table:
+        last_cyc, final_rul = truth_table[engine_id]
+        true_rul = float(final_rul + (last_cyc - int(cycle)))
+        err = pred_rul - true_rul
+        pt = pt.field("true_rul", true_rul).field("abs_error", abs(err)).field("sq_error", err * err)
     for s in USEFUL_SENSORS:
         if s in latest_row:
             pt = pt.field(s, float(latest_row[s]))
@@ -122,6 +159,7 @@ def run_consumer(args: argparse.Namespace) -> None:
         return buf
 
     recorder = LiveWindowRecorder(csv_path=args.live_csv, max_rows=args.live_max_rows)
+    truth_table = load_monitoring_truth_table("data")
     traj_url = f"{args.api_url.rstrip('/')}/predict/trajectory"
 
     state = sqlite3.connect(os.getenv("WINDOW_DB", "data/window_state.sqlite"))
@@ -214,6 +252,7 @@ def run_consumer(args: argparse.Namespace) -> None:
                             event_lag_s=upd.event_lag_s,
                             is_padded=upd.is_padded,
                             dataset=ds,
+                            truth_table=truth_table,
                         )
                         for counter in ("duplicates_ignored", "late_dropped", "out_of_order_fixed"):
                             pt.field(counter, buf.stats[counter])

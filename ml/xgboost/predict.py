@@ -102,11 +102,10 @@ class XGBoostInferenceBundle:
         self.source = f"local:{self.model_path}"
         self.artifact_dir = self.model_path
 
-    def predict_from_dataframe(self, window_df: pd.DataFrame) -> float:
+    def predict_with_uncertainty(self, window_df: pd.DataFrame) -> tuple[float, float, float]:
+        """Return (mean_rul, rul_low, rul_high) using ensemble mean ± 1.645 * std clipped to [0, cap]."""
         frame = _normalize_raw_frame(window_df)
-        preprocessors = getattr(self, "preprocessors", None)
-        if not preprocessors:
-            preprocessors = [XGBoostPreprocessor(mode="raw")] * len(self.models)
+        preprocessors = getattr(self, "preprocessors", None) or [XGBoostPreprocessor(mode="raw")] * len(self.models)
 
         preds = []
         for model, prep in zip(self.models, preprocessors):
@@ -116,11 +115,22 @@ class XGBoostInferenceBundle:
             X = feature_matrix(final, feature_config=self.feature_config)
             preds.append(float(model.predict(X)[0]))
 
-        raw = float(np.mean(preds))
-        return float(np.clip(raw, 0, self.config["rul_cap"]))
+        cap = float(self.config["rul_cap"])
+        mean = float(np.mean(preds))
+        std = float(np.std(preds)) if len(preds) > 1 else 0.0
+        return (
+            float(np.clip(mean, 0.0, cap)),
+            float(np.clip(mean - 1.645 * std, 0.0, cap)),
+            float(np.clip(mean + 1.645 * std, 0.0, cap)),
+        )
 
-    def predict_trajectory(self, window_df: pd.DataFrame, target_cycles: list[int]) -> dict[int, float]:
-        """Vectorized causal inference for multiple cycles of one engine in a single feature pass."""
+    def predict_from_dataframe(self, window_df: pd.DataFrame) -> float:
+        return self.predict_with_uncertainty(window_df)[0]
+
+    def predict_trajectory_with_uncertainty(
+        self, window_df: pd.DataFrame, target_cycles: list[int]
+    ) -> dict[int, tuple[float, float, float]]:
+        """Vectorized causal inference returning {cycle: (mean, rul_low, rul_high)}."""
         frame = _normalize_raw_frame(window_df).sort_values("cycle").reset_index(drop=True)
         preprocessors = getattr(self, "preprocessors", None) or [XGBoostPreprocessor(mode="raw")] * len(self.models)
         target_set = set(int(c) for c in target_cycles)
@@ -135,9 +145,17 @@ class XGBoostInferenceBundle:
             X = feature_matrix(engineered.loc[mask], feature_config=self.feature_config)
             preds_all.append(model.predict(X))
 
-        mean_preds = np.clip(np.mean(preds_all, axis=0), 0.0, float(self.config["rul_cap"]))
+        cap = float(self.config["rul_cap"])
+        stacked = np.vstack(preds_all)
+        means = np.clip(np.mean(stacked, axis=0), 0.0, cap)
+        stds = np.std(stacked, axis=0) if stacked.shape[0] > 1 else np.zeros_like(means)
+        lows = np.clip(means - 1.645 * stds, 0.0, cap)
+        highs = np.clip(means + 1.645 * stds, 0.0, cap)
         cycles_out = frame.loc[mask, "cycle"].astype(int).to_numpy()
-        return {int(c): float(p) for c, p in zip(cycles_out, mean_preds)}
+        return {int(c): (float(m), float(lo), float(hi)) for c, m, lo, hi in zip(cycles_out, means, lows, highs)}
+
+    def predict_trajectory(self, window_df: pd.DataFrame, target_cycles: list[int]) -> dict[int, float]:
+        return {c: vals[0] for c, vals in self.predict_trajectory_with_uncertainty(window_df, target_cycles).items()}
 
 
 def predict_frame(data: pd.DataFrame, model_path: str | Path = DEFAULT_MODEL) -> pd.DataFrame:
