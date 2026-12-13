@@ -311,3 +311,65 @@ cd C:\IoT-Cloud-project\predictive-maintenance-mlops
   cd C:\IoT-Cloud-project\predictive-maintenance-mlops
   .\scripts\demo.ps1
   ```
+
+
+---
+
+## Second-review run summary (§12 + §13 + §14)
+
+### 1. Done (Completed & Verified)
+- **Grafana G2 — Honest Data-Loss Audit + Full 100-Engine Replay:**
+  - Confirmed before replay: `predicted_rul = 8,321`, `true_rul = 0`, `sq_error = 0`, `rul_low = 0`.
+  - **Root cause of `12,696 → 8,321` point drop (~4,375 lost):** R6 export grouped Flux rows by Python `datetime` (`r.get_time()`), which truncates InfluxDB nanosecond timestamps to microseconds, colliding batch-replayed points; and the earlier replay predated F1 (`true_rul`/`sq_error`) and F2 (`rul_low`/`rul_high`).
+  - Reset `window_state.sqlite*`, cleared old `engine_health` and untagged `drift` measurements, replayed all `13,096` official test cycles (`scripts/replay_all.ps1 -Dataset test -Rate 180`), and verified `MONITORED_ENGINES = 100`, `predicted_rul = true_rul = sq_error = rul_low = 12,676`, and numeric `LIVE_RMSE_ALL_CYCLES = 50.166` (all-cycle live RMSE vs official last-cycle RMSE `10.79` clearly explained in the panel description).
+- **Grafana G1, G3, G4, G5, G6 + §13.3 Polish (`infrastructure/grafana/build_dashboards.py`):**
+  - **G1:** Fixed `"Flotte"` (`Moteurs surveillés`) overlapping text with `|> group() |> distinct(column: "engine_id") |> count()` and added a live InfluxDB single-table/single-row regression test in `tests/test_grafana_dashboards.py`.
+  - **G3:** Merged `drift` series and added readable value mappings (`0 / 14 — Stable`, `Stable (< 30%)`, `Dérive détectée`) + link to Diagnostics; ran clean drift check (`0/14`).
+  - **G4:** Created dedicated one-click `"Moteurs critiques"` drill-down dashboard (`critical-engines.json`, showing `engine_id`, `cycle`, `predicted_rul`, `rul_low`, `rul_high`, `status`, `action`, `_time`) linked from both `"Critiques"` and `"RUL min"` (`cycles` unit).
+  - **G5:** Fixed `"20 moteurs les plus urgents (plafond 130)"` (`reduceOptions.values = true`, `limit(n: 20)`) to show 20 named engines instead of a single `130`, with explicit RUL-cap explanation.
+  - **G6:** Added `"Alertes actives"` (`alertlist`, `w=8, h=9`) + alert annotations + `"Où voir les alertes ?"` note in dashboard banner (`h=4`) and `README.md`.
+- **ARGUS-X Brand & Logo Integration (§14.1):**
+  - Created single brand constant (`config/brand.json` → `api/brand.py` + `frontend/src/brand.ts`), enforced by `tests/test_brand_consistency.py`. Renamed `CycleLeft` → **`ARGUS-X`** (`See Everything. Anticipate Failure.`) across frontend, FastAPI, Grafana, README, scripts, and docs.
+  - Integrated exact user SVGs from `documentation/brand/` without redesigning: `frontend/public/brand/argus-x-mark.svg`, `argus-x-mark-mono.svg`, `argus-x-logo.svg` (Archivo wordmark + slogan outlined to `<path>` via `fontTools`), `favicon.svg`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon-512.png`, `site.webmanifest`.
+- **LSTM v6 Audit (§13.5.2):**
+  - Verified `lstm_v6` is inactive in serving (`@production` is XGBoost) and retraining; only referenced in `tests/test_student_a_pipeline.py` (historical MLflow registry test). Removed `lstm_v6` from `/api/model-card` and frontend comparison chart (now shows only `XGBoost (5-fold)`, `LSTM v7 (GPU)`, `Li et al. 2018`, `Zheng et al. 2017`).
+- **ARGUS-X Frontend v3 (`§12.2` + `§12.3` + `§13.2` + `§13.5` + `§14.2`):**
+  - Applied user's mandatory palette (`#FFF7F2`, `#FFE3D6`, `#FFC6B8`, `#E3515B`, `#8B2E3D`, `#2F4A72`, soft gradient `#FFE3D6 → #FFF7F2 → #EEF0F6`), updated `frontend/PALETTE.md` with WCAG contrast ratios; preserved `?palette=A|B|C`.
+  - Upgraded `frontend/src/scene/airplane.ts` to an A320-accurate procedural narrowbody airliner (37.6 m × 3.95 m ratio, 25° swept wings, 5° dihedral, sharklets, cockpit glazing, cabin windows, flap-track fairings, ARGUS-X ivory/navy/signal-red livery, contact shadow) and documented in `frontend/CREDITS.md`.
+  - Ported `documentation/brand/loader-preview.html` to `frontend/src/loader.ts` driven by real progress (`document.fonts.ready` + Three.js first frame + first `/api/fleet` with 3s timeout), `Entrer ↵` / keyboard skip, `sessionStorage` repeat-visit short mode, `prefers-reduced-motion`, and `?still=<pct>`.
+  - Replaced all text arrow chains with real SVG diagrams (`frontend/src/diagrams.ts` + live RUL curve with 20/50 bands in `main.ts`) and completed a two-pass visual QA audit (`documentation/evidence/impeccable_audit.md`) with `0` browser console errors.
+- **F9 — Node-RED Quality Rules (§12.4):**
+  - Added per-engine stuck-sensor (`>= 12` identical consecutive advancing cycles), impossible single-cycle jump (`> 0.75 * (hi - lo)`), and missing-cycle gap warning rules to `fd001-validate` in `infrastructure/nodered/flows.json`, verified via Node.js execution test in `tests/test_nodered_bounds.py`.
+
+### 2. Skipped / Failed / Blocked
+- None. All §12, §13 (including §13.5), §14, and F9 items completed and verified.
+- Official LSTM test was **not** re-run (forbidden rule respected).
+
+### 3. Final Verification Output
+- `python infrastructure/grafana/build_dashboards.py --check` → `OK: 6 generated Grafana files match exactly.`
+- `docker compose ps` → all 9 services (`d1-pm-*`) Up & healthy.
+- `pytest -q tests` (no ignores) → **`53 passed, 1 skipped, 2 warnings in 96.11s`** (1 skipped = opt-in `RUN_DOCKER_RESTART_TESTS=1`).
+- Playwright visual capture across loader (`?still=15, 64, 100`) and scenes `0..8` → **`console_errors=0`**.
+
+### 4. Commits Produced
+- `d80b49b` `fix(grafana): resolve G1-G6 defects, replay full 100-engine true_rul/sq_error, add ARGUS-X brand & critical drilldown`
+- `7af9ee0` `feat(frontend): rebrand to ARGUS-X with real-progress loader, user palette, A320 airliner, SVG diagrams, and visual audit`
+- `ffeaa65` `feat(nodered): add F9 stuck-sensor, single-cycle jump, and missing-cycle gap rules with Node.js unit test`
+
+### 5. Decisions Taken Without the User
+1. Used the A320-accurate procedural airliner fallback (`frontend/src/scene/airplane.ts`) documented in `frontend/CREDITS.md` so the Docker image builds 100% offline with zero third-party license risk or airline logos.
+2. Kept `artifacts/lstm/` on disk solely for the historical MLflow 5-fold unit test (`tests/test_student_a_pipeline.py`) while removing `lstm_v6` from `/api/model-card` and all frontend visuals.
+3. Shortened Grafana stat panel titles (`Flotte`, `Critiques`, `RUL min`, `Dérive`, `RMSE direct`) and moved `Alertes actives` to `w=8, h=9` beside the Maintenance Queue to eliminate title/text clipping found during Pass 1 visual QA.
+
+### 6. Evidence Screenshots (Before / After)
+- **Grafana Before:** `documentation/evidence/grafana_fleet_all.png`
+- **Grafana After (G1–G6):**
+  - `documentation/evidence/grafana_fleet_all_v2.png`
+  - `documentation/evidence/grafana_critical_drilldown.png`
+- **Frontend Before:** `documentation/evidence/frontend_scene_{0..8}.png`
+- **Frontend After (ARGUS-X v3 Loader + Scenes 0–8 + Audit):**
+  - `documentation/evidence/frontend_v3_loader_start.png`
+  - `documentation/evidence/frontend_v3_loader_mid.png`
+  - `documentation/evidence/frontend_v3_loader_end.png`
+  - `documentation/evidence/frontend_v3_scene_{0..8}.png`
+  - `documentation/evidence/impeccable_audit.md`
