@@ -37,16 +37,24 @@ def ensure_reference(reference_path: Path, data_dir: Path) -> None:
 def write_drift_point(write_api, bucket: str, org: str, result: dict) -> None:
     retrain = result.get("retraining_result") or {}
     promoted = bool(retrain.get("promoted", False))
+    n_drifted = int(result.get("n_drifted", 0))
+    detected = bool(result.get("dataset_drift", False))
+    decision_label = f"{n_drifted} / 14 — {'Dérive détectée' if detected else 'Stable'}"
     pt = (
         Point("drift")
         .tag("status", str(result.get("status", "unknown")))
         .tag("decision_source", str(result.get("decision_source", "evidently")))
         .field("drift_share", float(result.get("drifted_feature_share", 0.0)))
-        .field("n_drifted", int(result.get("n_drifted", 0)))
-        .field("dataset_drift", int(bool(result.get("dataset_drift", False))))
+        .field("n_drifted", n_drifted)
+        .field("dataset_drift", int(detected))
         .field("retrain_triggered", int(bool(result.get("retraining_triggered", False))))
         .field("promoted", int(promoted))
+        .field("window_rows", int(result.get("live_rows", 0)))
+        .field("decision_label", decision_label)
     )
+    for sensor, info in (result.get("per_sensor_evidently") or {}).items():
+        if isinstance(info, dict) and isinstance(info.get("score"), (int, float)):
+            pt = pt.field(f"score_{sensor}", float(info["score"]))
     write_api.write(bucket=bucket, org=org, record=pt)
 
 

@@ -175,7 +175,16 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     q_mon = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> keep(columns: ["engine_id"]) |> group() |> distinct(column: "engine_id") |> count()'
     q_crit = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> filter(fn: (r) => r._value < {crit}.0) |> count()'
     q_low = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> min()'
-    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last()'
+    q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "decision_label") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last()'
+    q_dr_scores = (
+        f'from(bucket: "{BUCKET}") |> range(start: 0) '
+        f'|> filter(fn: (r) => r._measurement == "drift" and r._field =~ /^score_s[0-9]+$/) '
+        f'|> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last() '
+        f'|> group() |> map(fn: (r) => ({{Capteur: r._field, _value: r._value}})) |> sort(columns: ["_value"], desc: true)'
+    )
+    q_dr_hist = f'from(bucket: "{BUCKET}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> group(columns: ["_field"]) |> sort(columns: ["_time"])'
+    q_dr_win = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "window_rows") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last()'
+    q_dr_ts = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> group(columns: ["_field"]) |> sort(columns: ["_time"]) |> last() |> map(fn: (r) => ({{r with _value: int(v: r._time) / 1000000}}))'
     q_rmse = f'import "math"\nfrom(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "sq_error_capped") |> group() |> mean() |> map(fn: (r) => ({{r with _value: math.sqrt(x: r._value)}}))'
     q_rmse_last = f'import "math"\nfrom(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "sq_error") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> mean() |> map(fn: (r) => ({{r with _value: math.sqrt(x: r._value)}}))'
     q_xy = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "true_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["cycle"]) |> keep(columns: ["engine_id", "cycle", "predicted_rul", "true_rul", "rul_low", "rul_high"])'
@@ -203,9 +212,8 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     )
 
     drift_mappings = [
-        {"type": "value", "options": {"0": {"text": "0 / 14 — Stable", "color": "green", "index": 0}}},
-        {"type": "range", "options": {"from": 1, "to": 4, "result": {"text": "Stable (< 30%)", "color": "green", "index": 1}}},
-        {"type": "range", "options": {"from": 5, "to": 14, "result": {"text": "Dérive détectée", "color": "red", "index": 2}}},
+        {"type": "regex", "options": {"pattern": ".*Dérive détectée.*", "result": {"color": "red", "index": 0}}},
+        {"type": "regex", "options": {"pattern": ".*Stable.*", "result": {"color": "green", "index": 1}}},
     ]
     banner = (
         f"**{PROJECT_NAME}** — *{PROJECT_SLOGAN}*\n\n"
@@ -224,6 +232,19 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
         maintenance_table(8, "File de maintenance", q_tbl, crit, warn, {"h": 14, "w": 24, "x": 0, "y": 9}, "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire."),
         xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 23}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
         bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 23}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
+        {
+            "id": 12, "type": "bargauge", "title": "Scores de dérive par capteur (Wasserstein vs seuil 0.8)",
+            "description": "Distance de Wasserstein normalisée par capteur lors du dernier contrôle Evidently (seuil d'alerte = 0.8).",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 33}, "datasource": DS_REF, "targets": _flux(q_dr_scores),
+            "fieldConfig": {
+                "defaults": {"unit": "short", "min": 0, "max": 2.5, "noValue": NO_VALUE, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 0.6}, {"color": "red", "value": 0.8}]}},
+                "overrides": [],
+            },
+            "options": {"orientation": "horizontal", "displayMode": "gradient", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^_value$/", "values": True}, "showUnfilled": True},
+        },
+        timeseries(13, "Historique de dérive (capteurs en dérive)", q_dr_hist, "short", {"h": 8, "w": 8, "x": 12, "y": 33}, "Évolution du nombre de capteurs en dérive (seuil dataset = 5 / 14, soit 30 %)."),
+        stat(14, "Dernier contrôle", q_dr_ts, "dateTimeFromNow", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 33}, "Horodatage relatif du dernier contrôle Evidently."),
+        stat(15, "Taille fenêtre", q_dr_win, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 37}, "Nombre d'observations capteurs dans la fenêtre analysée par Evidently."),
     ]
     return {
         "uid": "fleet-health", "title": f"{PROJECT_NAME} — Santé de la flotte", "description": HEADER_NOTE,
