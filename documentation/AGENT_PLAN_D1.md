@@ -717,3 +717,74 @@ The Blender-only skills (`camera-cinematography`, `lowpoly-style`, `qa-review`, 
 ### 11.4 Order and report
 
 R10 → R11 → R12 → R13 → 11.3 frontend → F4 → F5 → F6 → F9 → final check. At the end, append `## Post-review run summary` to `AGENT_LOG.md`, in the same 6-item format as §10.4, plus the chosen palette with its hex codes and the 3 candidate screenshots.
+
+---
+
+## 12. User review of the §11 result (2026-12-13, afternoon)
+
+The user checked Grafana and the redesigned frontend. Grafana is accepted except for one bug. The user's own decisions below **override** §11.3 wherever they conflict. Same rules as §10/§11: full autonomy, no push, no `down -v`, commit per passing step, full pytest with no ignores.
+
+### 12.1 Grafana bug — "Moteurs surveillés" turns into garbage text when *All* engines are selected (critical)
+
+**Symptom.** With `$engine = All`, the stat panel "Moteurs surveillés" shows dozens of overlapping values (`_value`, `1`, `2`, … `99`) instead of one number.
+
+**Cause.** In `infrastructure/grafana/build_dashboards.py`, `q_mon` runs `keep(columns: ["engine_id"]) |> distinct(column: "engine_id") |> count()` without first merging the tables. The InfluxDB result is still split into one table per series (engine_id × status × model_version …), so `count()` returns one row per table and the stat panel prints all of them.
+
+**Fix.**
+1. Add `|> group()` before `distinct`:
+   `... |> filter(...) |> keep(columns: ["engine_id"]) |> group() |> distinct(column: "engine_id") |> count()`
+2. Audit **every** stat, gauge and bar-gauge panel on both dashboards with `$engine = All`, a single engine, and both dataset values. Any query that can return more than one table must end in a single table.
+3. Add a regression test to `tests/test_grafana_dashboards.py` (integration, against the live InfluxDB). For each stat panel query, with `engine=All` substituted, assert exactly one table with one row.
+4. Regenerate the JSON, run `build_dashboards.py --check`, and take a new screenshot with `var-engine=All` (`documentation/evidence/grafana_fleet_all.png`).
+
+**Accept.** "Moteurs surveillés" shows **100** for `dataset=test` with All selected, and no panel shows stacked text.
+
+### 12.2 Frontend palette — the user's palette is now mandatory (critical)
+
+The user chose this palette. It replaces candidates A/B/C as the **default**. Keep `?palette=A|B|C` working only as optional alternates.
+
+| Hex | Name | Role |
+|---|---|---|
+| `#FFF7F2` | Ivory | Page background, lightest surface |
+| `#FFE3D6` | Peach | Cards and panel surfaces, alternate section background |
+| `#FFC6B8` | Blush | Hairlines, borders, subtle fills, healthy-zone tint, particle trails |
+| `#E3515B` | Signal red | **Attention only:** HPC stage, live RUL number, critical (< 20) state, primary CTA |
+| `#8B2E3D` | Burgundy | Headings, small red text (AA-safe), warning (20–50) state |
+| `#2F4A72` | Navy | Body text, data and pipeline lines, healthy (≥ 50) state, charts |
+
+The reference image also shows a soft background gradient (peach at the top fading to a pale blue-lavender at the bottom). Reproduce it subtly on the page background as a mix of `#FFE3D6` → `#FFF7F2` → a very light tint of `#2F4A72` (≈ 8 %). It is a background only; do not add other hues.
+
+**Rules:**
+- **Contrast.** `#2F4A72` on `#FFF7F2` passes AA for body text. `#E3515B` on `#FFF7F2` is ~3.8:1: use it only for large text (≥ 24 px, or bold ≥ 18.66 px), icons and 3D accents. Use `#8B2E3D` for small red-family text. Verify every text/background pair and list the ratios in `PALETTE.md`.
+- **RUL states must not depend on colour alone.** Critical = `#E3515B` + pulse + label "Critique". Warning = `#8B2E3D` + label "À surveiller". Healthy = `#2F4A72` + label "Sain". Thresholds come from B4 (20/50).
+- **3D scene in a light theme.** Airframe in a white/ivory painted PBR (not pure white: use `#FFF7F2`-tinted albedo with clearcoat). Engine metals are neutral titanium/steel, which reads well against the warm background. HPC blades glow `#E3515B` according to live RUL. Re-tune the lights and exposure for the light background so nothing washes out (the §11 screenshots must not regress).
+- Update `frontend/PALETTE.md`: the user palette as the default, the roles table, contrast ratios, and A/B/C moved to an "alternates" section.
+- Grafana keeps its current theme; the user approved it. Optionally align its threshold colours to `#2F4A72` / `#8B2E3D` / `#E3515B` only if `--check` and the tests stay green.
+
+### 12.3 Realistic airliner — A320-class or 787-class (critical)
+
+The user wants a **realistic** airliner, for example an A320 or a Boeing 787, not the current blocky procedural plane.
+
+**Preferred route: a free, properly licensed glTF model.**
+1. Look for a CC0 or CC-BY airliner model of the A320 family (preferred, because its under-wing high-bypass turbofans match the C-MAPSS turbofan story) or the 787. Sources: Poly Pizza, Sketchfab (downloadable, CC0/CC-BY only), NASA 3D Resources, Smithsonian 3D (CC0 items). **Read the licence on the model's page and record the URL, author and licence** in `frontend/CREDITS.md`. CC-BY requires visible attribution (the footer or an "À propos" line). No NC or ND licences, and no rips from games or paid stores.
+2. **No airline livery, no Airbus/Boeing logos or trademarks** in the textures. Repaint the airframe in our palette (ivory body, navy `#2F4A72` tail, thin `#E3515B` cheatline) as a fictional "CycleLeft" livery. In the copy, call it "un biréacteur moyen-courrier type A320", never "Airbus A320" as branding.
+3. Optimise it: `gltf-transform` with meshopt or Draco, KTX2/WebP textures, target ≤ 6 MB, lazy-loaded with the existing loader fallback. Self-host it in `frontend/public/models/`, no CDN.
+4. **Continuity with the engine zoom.** The plane's left (or right) engine nacelle must line up with our procedural `turbofan.ts`. When the camera reaches the nacelle, cross-fade or swap the glTF nacelle for the procedural cutaway engine, so the airplane → engine → HPC zoom stays one continuous shot (same scale, axis and position). Hide the glTF's own engine internals if it has any.
+5. Lighting: an environment map + ACES Filmic, a soft key light, a contact shadow under the plane, and a slow idle drift/bank on the hero scene. Keep 60 fps on the RTX 3080 laptop and a usable frame rate on integrated graphics (cap DPR at 1.5).
+
+**Fallback (only if no licence-clean model is found within 45 min; log it as such).** Upgrade the procedural plane to A320 reference proportions:
+- fuselage with a tapered nose and tail cone, ~38 m long × 3.95 m diameter (ratio ≈ 9.6);
+- swept wings (~25°), ~34 m span, ~5° dihedral, sharklets;
+- under-wing pylons and nacelles at the correct span position;
+- a row of cabin windows, cockpit windows, door outlines, flap-track fairings, horizontal stabiliser with dihedral, swept fin;
+- smooth normals, `LatheGeometry`/`TubeGeometry`, not boxes.
+
+**Accept.** New Playwright screenshots of scenes 0–2 (the hero plane and the approach to the engine) and 3 (inside the engine), in `documentation/evidence/frontend_v3_scene_*.png`. Zero console errors, bundle budget respected (the model file is counted separately), `CREDITS.md` present if a model was used.
+
+### 12.4 Still open from §11
+
+- **F9** Node-RED stuck-sensor / jump rules: do it after 12.1–12.3, time-boxed to 45 min.
+
+### 12.5 Order and report
+
+12.1 → 12.2 → 12.3 → 12.4 → final check. Append `## User-review run summary (§12)` to `AGENT_LOG.md` (same 6-item format), with the before/after Grafana screenshot, the palette contrast table, the model source and licence (or "procedural fallback" and why), and the URLs to review.
