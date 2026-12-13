@@ -1,9 +1,10 @@
-"""Evidently sensor-drift monitor with minimum-data and retraining cooldown gates."""
+"""Evidently sensor-drift monitor: decision taken from Evidently snapshot, KS kept as cross-check."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +18,7 @@ from ml.common.labels import USEFUL_SENSORS, load_fd001_train
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = ROOT / "data" / "reference_fd001.csv"
 DEFAULT_LIVE = ROOT / "data" / "live_window.csv"
-OUT_DIR = ROOT / "monitoring"
+OUT_DIR = Path(os.getenv("DRIFT_REPORT_DIR", str(ROOT / "artifacts" / "drift")))
 MIN_OBSERVATIONS = 20
 
 
@@ -36,13 +37,56 @@ def _read_sensor_data(path: Path, label: str, min_rows: int = MIN_OBSERVATIONS):
 
 
 def _cooldown_remaining(state_path: Path, now: float, cooldown_seconds: float) -> float:
-    if not state_path.exists():
+    if cooldown_seconds <= 0 or not state_path.exists():
         return 0.0
     try:
         last_trigger = float(json.loads(state_path.read_text(encoding="utf-8"))["last_triggered_epoch"])
     except (ValueError, KeyError, json.JSONDecodeError):
         return 0.0
     return max(0.0, cooldown_seconds - (now - last_trigger))
+
+
+def extract_evidently_decision(report_payload: dict, drift_share_threshold: float) -> dict:
+    """Parse dataset drift flag, share, and per-column drift directly from Evidently snapshot.dict()."""
+    per_column: dict[str, dict] = {}
+    share: float | None = None
+    count: int | None = None
+
+    for metric in report_payload.get("metrics", []):
+        cfg = metric.get("config", {}) or {}
+        mtype = str(cfg.get("type", ""))
+        val = metric.get("value")
+        if mtype.endswith("DriftedColumnsCount") and isinstance(val, dict):
+            count = int(round(float(val.get("count", 0))))
+            share = float(val.get("share", 0.0))
+        elif mtype.endswith("ValueDrift") and "column" in cfg:
+            col = str(cfg["column"])
+            thresh = float(cfg.get("threshold", 0.05))
+            score = float(val) if isinstance(val, (int, float)) else 1.0
+            method = str(cfg.get("method", ""))
+            # For p-value methods (e.g. K-S p_value), drift is score < threshold; for distance methods, score >= threshold
+            drifted = (score < thresh) if ("p_value" in method.lower() or "ks" in method.lower()) else (score >= thresh)
+            per_column[col] = {
+                "score": score,
+                "threshold": thresh,
+                "method": method,
+                "drifted": bool(drifted),
+            }
+
+    drifted_cols = [c for c in USEFUL_SENSORS if per_column.get(c, {}).get("drifted")]
+    if count is None:
+        count = len(drifted_cols)
+    if share is None:
+        share = count / max(1, len(USEFUL_SENSORS))
+    dataset_drift = bool(share >= drift_share_threshold)
+
+    return {
+        "dataset_drift": dataset_drift,
+        "n_drifted": int(count),
+        "drifted_feature_share": float(share),
+        "drifted_features": drifted_cols,
+        "per_sensor_evidently": per_column,
+    }
 
 
 def check_drift(
@@ -53,7 +97,10 @@ def check_drift(
     p_value_threshold: float = 0.05,
     cooldown_hours: float = 24.0,
     dry_run: bool = False,
-    state_path: str | Path = OUT_DIR / ".drift_cooldown.json",
+    state_path: str | Path | None = None,
+    out_dir: str | Path | None = None,
+    mlflow_uri: str | None = None,
+    api_url: str | None = None,
 ) -> dict:
     if not 0 < drift_share_threshold <= 1:
         raise ValueError("drift_share_threshold must be in (0, 1]")
@@ -68,44 +115,74 @@ def check_drift(
 
     from evidently import Dataset, Report
     from evidently.presets import DataDriftPreset
+
     report = Report([DataDriftPreset(
         columns=USEFUL_SENSORS,
         num_threshold=p_value_threshold,
-        threshold=drift_share_threshold,
+        drift_share=drift_share_threshold,
     )])
     snapshot = report.run(Dataset.from_pandas(live), Dataset.from_pandas(reference))
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    html_path = OUT_DIR / "drift_report.html"
-    json_path = OUT_DIR / "drift_results.json"
+
+    target_out = Path(out_dir) if out_dir is not None else OUT_DIR
+    target_out.mkdir(parents=True, exist_ok=True)
+    html_path = target_out / "drift_report.html"
+    json_path = target_out / "drift_results.json"
     snapshot.save_html(str(html_path))
     report_payload = snapshot.dict()
-    per_sensor = {}
+
+    # Primary decision taken strictly from Evidently's snapshot result
+    ev = extract_evidently_decision(report_payload, drift_share_threshold=drift_share_threshold)
+    detected = ev["dataset_drift"]
+    drifted = ev["drifted_features"]
+    share = ev["drifted_feature_share"]
+    n_drifted = ev["n_drifted"]
+
+    # SciPy KS kept only as a logged cross-check
+    ks_crosscheck = {}
     for sensor in USEFUL_SENSORS:
         stat = ks_2samp(reference[sensor].to_numpy(), live[sensor].to_numpy())
-        per_sensor[sensor] = {"ks_statistic": float(stat.statistic), "p_value": float(stat.pvalue), "drifted": bool(stat.pvalue < p_value_threshold)}
-    drifted = [sensor for sensor, values in per_sensor.items() if values["drifted"]]
-    share = len(drifted) / len(USEFUL_SENSORS)
-    detected = share >= drift_share_threshold
-    state = Path(state_path)
+        ks_crosscheck[sensor] = {
+            "ks_statistic": float(stat.statistic),
+            "p_value": float(stat.pvalue),
+            "drifted": bool(stat.pvalue < p_value_threshold),
+        }
+
+    state = Path(state_path) if state_path is not None else (target_out / ".drift_cooldown.json")
     now = time.time()
     remaining = _cooldown_remaining(state, now, cooldown_hours * 3600.0)
     triggered = False
     retrain_result = None
     if detected and not dry_run and remaining <= 0:
-        # Import at trigger time to avoid a monitoring/retraining import cycle.
         from monitoring.retrain_pipeline import run_retraining_pipeline
+
         state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_text(json.dumps({"last_triggered_epoch": now, "last_triggered_utc": datetime.now(timezone.utc).isoformat()}, indent=2) + "\n", encoding="utf-8")
-        retrain_result = run_retraining_pipeline(fast_demo=True)
+        state.write_text(
+            json.dumps({"last_triggered_epoch": now, "last_triggered_utc": datetime.now(timezone.utc).isoformat()}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        retrain_result = run_retraining_pipeline(
+            live_csv=str(live_path),
+            mlflow_uri=mlflow_uri or os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000"),
+            api_url=api_url or os.getenv("FASTAPI_URL", "http://localhost:8000"),
+            fast_demo=True,
+        )
         triggered = True
+
     payload = {
         "status": "drift_detected" if detected else "stable",
-        "reference_path": str(reference_path), "live_path": str(live_path),
-        "reference_rows": len(reference), "live_rows": len(live),
+        "decision_source": "evidently",
+        "dataset_drift": detected,
+        "n_drifted": n_drifted,
+        "reference_path": str(reference_path),
+        "live_path": str(live_path),
+        "reference_rows": len(reference),
+        "live_rows": len(live),
         "drift_share_threshold": drift_share_threshold,
         "p_value_threshold": p_value_threshold,
-        "drifted_features": drifted, "drifted_feature_share": share,
-        "per_sensor_ks": per_sensor,
+        "drifted_features": drifted,
+        "drifted_feature_share": share,
+        "per_sensor_evidently": ev["per_sensor_evidently"],
+        "per_sensor_ks_crosscheck": ks_crosscheck,
         "evidently_report": report_payload,
         "html_report": str(html_path),
         "cooldown_remaining_seconds": remaining,
@@ -115,8 +192,8 @@ def check_drift(
         "checked_at_utc": datetime.now(timezone.utc).isoformat(),
     }
     json_path.write_text(json.dumps(payload, indent=2, default=str) + "\n", encoding="utf-8")
-    print(f"Drifted features ({len(drifted)}/{len(USEFUL_SENSORS)}): {drifted}")
-    print(f"Evidently HTML report: {html_path}")
+    print(f"[Evidently] dataset_drift={detected} | Drifted ({n_drifted}/{len(USEFUL_SENSORS)}, {share:.1%}): {drifted}")
+    print(f"[Evidently] HTML report: {html_path}")
     return payload
 
 
@@ -145,7 +222,8 @@ if __name__ == "__main__":
     while True:
         try:
             check_drift(
-                args.reference, args.live,
+                args.reference,
+                args.live,
                 drift_share_threshold=args.drift_share_threshold,
                 p_value_threshold=args.p_value_threshold,
                 cooldown_hours=args.cooldown_hours,

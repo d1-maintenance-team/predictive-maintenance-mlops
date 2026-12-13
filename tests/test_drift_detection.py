@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from ml.common.labels import USEFUL_SENSORS
-from monitoring.drift_detection import check_drift
+from monitoring.drift_detection import check_drift, extract_evidently_decision
 
 
 class DriftDetectionTests(unittest.TestCase):
@@ -21,6 +21,30 @@ class DriftDetectionTests(unittest.TestCase):
             result = check_drift(reference, live, dry_run=False, state_path=root / "state.json")
             self.assertEqual(result["status"], "insufficient_data")
             self.assertFalse(result["retraining_triggered"])
+
+    def test_extract_evidently_decision_uses_snapshot_metrics(self):
+        fake_snapshot = {
+            "metrics": [
+                {
+                    "config": {"type": "evidently:metric_v2:DriftedColumnsCount"},
+                    "value": {"count": 5.0, "share": 5.0 / 14.0},
+                },
+                {
+                    "config": {"type": "evidently:metric_v2:ValueDrift", "column": "s4", "threshold": 0.05, "method": "K-S p_value"},
+                    "value": 1e-10,
+                },
+                {
+                    "config": {"type": "evidently:metric_v2:ValueDrift", "column": "s2", "threshold": 0.05, "method": "K-S p_value"},
+                    "value": 0.85,
+                },
+            ]
+        }
+        decision = extract_evidently_decision(fake_snapshot, drift_share_threshold=0.3)
+        self.assertTrue(decision["dataset_drift"])
+        self.assertEqual(decision["n_drifted"], 5)
+        self.assertAlmostEqual(decision["drifted_feature_share"], 5.0 / 14.0)
+        self.assertIn("s4", decision["drifted_features"])
+        self.assertNotIn("s2", decision["drifted_features"])
 
 
 if __name__ == "__main__":

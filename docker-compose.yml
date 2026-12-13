@@ -209,6 +209,34 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  drift-monitor:
+    build: .
+    container_name: d1-pm-drift-monitor
+    mem_limit: 512m
+    command: python -m monitoring.drift_loop
+    environment:
+      DRIFT_INTERVAL_S: "${DRIFT_INTERVAL_S:-120}"
+      DRIFT_COOLDOWN_HOURS: "${DRIFT_COOLDOWN_HOURS:-0}"
+      DRIFT_REPORT_DIR: /app/artifacts/drift
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
+      INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
+      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      FASTAPI_URL: http://fastapi:8000
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./models:/app/models:ro
+    depends_on:
+      influxdb:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      fastapi:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   mosquitto_data:
   nodered_data:
