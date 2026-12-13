@@ -1,0 +1,347 @@
+{
+  "uid": "pipeline-diagnostics",
+  "title": "CycleLeft — Diagnostics du pipeline",
+  "description": "GENERATED — edit infrastructure/grafana/build_dashboards.py",
+  "schemaVersion": 39,
+  "version": 1,
+  "style": "dark",
+  "editable": true,
+  "refresh": "10s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "tags": [
+    "cycleleft",
+    "fd001",
+    "diagnostics"
+  ],
+  "links": [
+    {
+      "title": "Santé de la flotte",
+      "type": "link",
+      "url": "/d/fleet-health",
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "dataset",
+        "label": "Jeu de données",
+        "type": "custom",
+        "query": "test,train",
+        "current": {
+          "selected": true,
+          "text": "test",
+          "value": "test"
+        },
+        "options": [
+          {
+            "text": "test",
+            "value": "test",
+            "selected": true
+          },
+          {
+            "text": "train",
+            "value": "train",
+            "selected": false
+          }
+        ],
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "engine_id",
+        "label": "Moteur",
+        "type": "custom",
+        "query": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Latence (API p95 & délai événementiel)",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": [
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "Latence API p95 (ms)",
+          "description": "Latence p95 de l'API FastAPI /predict sur la plage sélectionnée.",
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 1
+          },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "influxdb",
+                "uid": "influxdb-fd001"
+              },
+              "query": "from(bucket: \"engine-metrics\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"latency_ms\") |> aggregateWindow(every: 30s, fn: (column, tables=<-) => tables |> quantile(q: 0.95), createEmpty: false)",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ms",
+              "noValue": "En attente de données — lancez le replay",
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            }
+          }
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "Délai événementiel (s)",
+          "description": "Écart entre l'horodatage capteur et la réception consommateur.",
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 1
+          },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "influxdb",
+                "uid": "influxdb-fd001"
+              },
+              "query": "from(bucket: \"engine-metrics\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"event_lag_s\")",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "En attente de données — lancez le replay",
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "Ordre des messages (défi A2)",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "panels": [
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "Réordonnancements, doublons et rejets tardifs",
+          "description": "Compteurs cumulés du tampon roulant (EngineRollingBuffer).",
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 2
+          },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "influxdb",
+                "uid": "influxdb-fd001"
+              },
+              "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and (r._field == \"out_of_order_fixed\" or r._field == \"duplicates_ignored\" or r._field == \"late_dropped\"))",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "En attente de données — lancez le replay",
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "row",
+      "title": "Capteurs (14 séries)",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 2
+      },
+      "panels": [
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "Signaux des 14 capteurs utiles",
+          "description": "Évolution brute des 14 capteurs FD001 pour les moteurs sélectionnés.",
+          "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 3
+          },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "influxdb",
+                "uid": "influxdb-fd001"
+              },
+              "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field =~ /^s[0-9]+$/)",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "En attente de données — lancez le replay",
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "row",
+      "title": "Préchauffage des fenêtres",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 3
+      },
+      "panels": [
+        {
+          "id": 41,
+          "type": "timeseries",
+          "title": "Fenêtre complétée (1) vs complète (0)",
+          "description": "Indique si la prédiction a utilisé un préchauffage court (< 40 cycles).",
+          "gridPos": {
+            "h": 7,
+            "w": 24,
+            "x": 0,
+            "y": 4
+          },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "influxdb",
+                "uid": "influxdb-fd001"
+              },
+              "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"is_padded\")",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "En attente de données — lancez le replay",
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# GENERATED — edit infrastructure/grafana/build_dashboards.py
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: fastapi-alerts
+    receivers:
+      - uid: fastapi-alerts-webhook
+        type: webhook
+        settings: {url: http://fastapi:8000/alerts, httpMethod: POST}
+        disableResolveMessage: false

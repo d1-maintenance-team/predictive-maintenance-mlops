@@ -104,3 +104,21 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 ### R5 — Reference Citation Verification
 - **Zheng et al. (2017):** S. Zheng, K. Ristovski, A. Farahat, C. Gupta, *Long Short-Term Memory Network for Remaining Useful Life Estimation*, IEEE ICPHM 2017, DOI `10.1109/ICPHM.2017.7998311` — cap `130` (pp. 3–4), RMSE `16.14` (Table III, pp. 6–7), NASA Score `338` (Table IV, pp. 6–7). Verified via full-text web excerpts (Scribd); primary IEEE Xplore PDF not opened directly — explicitly marked `unverified against primary IEEE PDF` in `evaluation/compare_models.py`.
 - **Li et al. (2018):** X. Li, Q. Ding, J.-Q. Sun, *Remaining useful life estimation in prognostics using deep convolution neural networks*, Reliability Engineering & System Safety 172 (2018) 1–11, DOI `10.1016/j.ress.2017.11.021` — $R_{\text{early}} = 125$, RMSE `12.61`, NASA Score `273.7`. Verified via SciSpace/RePEc web summaries; primary Elsevier PDF not opened directly — explicitly marked `unverified against primary Elsevier PDF` in `evaluation/compare_models.py`.
+
+### R4 — Full Test-Suite Result (after R1–R3 & R5)
+- `pytest -q tests --ignore=tests/test_grafana_dashboards.py` → `41 passed, 1 skipped, 2 warnings in 73.55s (0:01:13)`.
+
+## Workstream B — Grafana Redesign & Full Dataset Reachability (B1–B7)
+
+- **B4 (Unified Thresholds):** Defined `RUL_CRITICAL=20` and `RUL_WARNING=50` in `.env` / `.env.example`, wired into FastAPI (`api/main.py`), Grafana dashboards, and alerting rule (`cycleleft-rul-critical` `< 20`; removed legacy `fd001-rul-below-25` via `deleteRules`).
+- **B1–B3 & B5 (Generated Grafana Dashboards & Alerting):**
+  - Created stdlib-only `infrastructure/grafana/build_dashboards.py` (223 lines) generating `fleet-health.json` (dark theme, French, home dashboard, `now-24h` default, `range(start: 0)` for fleet/XY panels, `dataset` + `1..100` `engine_id` custom variables, drift stat + annotations), `pipeline-diagnostics.json` (4 collapsed rows, bidirectional links), `rul-critical.yml` (`noDataState: OK`, `for: 2m`, `interval: 1m`, `< 20`), `contact-points.yml` (webhook → `http://fastapi:8000/alerts`), and `notification-policies.yml`. Removed legacy `fd001-overview.json`.
+  - Added `POST /alerts` (keeps last 50 in memory) and `GET /alerts` to `api/main.py`, and `tests/test_grafana_dashboards.py` enforcing exact byte-for-byte reproduction (`build_dashboards.py --check`).
+- **B7 (Every Dataset Engine Reachable & Test Pollution Removed):**
+  - Added `--dataset {test,train}` to `simulator/replay_mqtt.py`, `dataset` field to `TelemetryEnvelope`, per-dataset rolling buffer and `.tag("dataset", ...)` in `streaming/consumer.py`, and `GET /api/engines?dataset=test` in `api/main.py`.
+  - Added vectorized causal `predict_trajectory` (`ml/xgboost/predict.py` + `POST /predict/trajectory` + batched `consumer.poll(max_records=64)`), accelerating inference from ~750 ms/row to ~49 ms/row (~15× speedup).
+  - Deleted 11 pre-existing fake test IDs (`['991142', '991219', '991260', '991346', '991386', '991432', '991712', '991790', '991806', '991968', '991979']`) and `infra_probe` points via InfluxDB `delete_api().delete(...)`; verified `ACTUAL_DATA_ENGINE_IDS` contained zero IDs `>= 990000`. Updated `tests/test_infrastructure_integration.py` to tag payloads `dataset="itest"` and delete `itest` + `infra_probe` points in teardown.
+  - Created `scripts/replay_all.ps1` (published all 13,096 test cycles in 77.3s through TLS MQTT → Node-RED → Kafka → consumer → FastAPI → InfluxDB; peak RAM across all 9 services = **3.63 GiB**, documented in `README.md`).
+- **B6 (Demo Data & Screenshot):**
+  - Created `scripts/demo_replay.ps1` (10 engines `1,18,25,31,32,34,50,58,68,81`, including 4 critical engines, rate 10, moderate fault injection).
+  - Captured populated dark Fleet Health dashboard screenshot (`documentation/evidence/grafana_fleet.png`).
