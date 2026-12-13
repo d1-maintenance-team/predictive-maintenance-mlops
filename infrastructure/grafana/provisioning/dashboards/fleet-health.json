@@ -186,7 +186,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> last() |> group() |> filter(fn: (r) => r._value < 20.0) |> count()",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> group() |> filter(fn: (r) => r._value < 20.0) |> count()",
           "refId": "A"
         }
       ],
@@ -243,7 +243,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> last() |> group() |> min()",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> group() |> min()",
           "refId": "A"
         }
       ],
@@ -454,7 +454,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> last() |> keep(columns: [\"engine_id\", \"_value\"]) |> group() |> sort(columns: [\"_value\"])",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and r._field == \"predicted_rul\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last() |> keep(columns: [\"engine_id\", \"_value\"]) |> group() |> sort(columns: [\"_value\"])",
           "refId": "A"
         }
       ],
@@ -517,7 +517,7 @@
             "type": "influxdb",
             "uid": "influxdb-fd001"
           },
-          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\")) |> group(columns: [\"engine_id\", \"status\", \"model_version\", \"_field\"]) |> last() |> pivot(rowKey: [\"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group() |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"status\", \"model_version\"]) |> sort(columns: [\"predicted_rul\"])",
+          "query": "from(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> keep(columns: [\"engine_id\", \"cycle\", \"predicted_rul\", \"status\", \"model_version\"]) |> sort(columns: [\"predicted_rul\"])",
           "refId": "A"
         }
       ],

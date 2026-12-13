@@ -121,4 +121,7 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
   - Created `scripts/replay_all.ps1` (published all 13,096 test cycles in 77.3s through TLS MQTT → Node-RED → Kafka → consumer → FastAPI → InfluxDB; peak RAM across all 9 services = **3.63 GiB**, documented in `README.md`).
 - **B6 (Demo Data & Screenshot):**
   - Created `scripts/demo_replay.ps1` (10 engines `1,18,25,31,32,34,50,58,68,81`, including 4 critical engines, rate 10, moderate fault injection).
-  - Captured populated dark Fleet Health dashboard screenshot (`documentation/evidence/grafana_fleet.png`).
+  - Fixed Flux `|> sort(columns: ["_time"]) |> last()` in `fleet-health.json` and `rul-critical.yml` (`keep(["_time", "_value", "_field", "engine_id"])`) so Grafana SSE evaluates wide time-series frames cleanly (`health: ok`, `13 Pending` / `87 Normal`, zero `DatasourceError`).
+  - Verified `GET /api/engines?dataset=test` → `100/100` (`with_data: 100`, engine 1 = 27 pts, engine 50 = 70 pts, engine 100 = 139 pts) and re-captured populated dark Fleet Health dashboard screenshot (`documentation/evidence/grafana_fleet.png`, `from=now-5m&to=now` confirming `range(start: 0)` displays all 100 engines).
+- **Full Test-Suite Result (after R1–R5 & B1–B7):**
+  - `pytest -q tests` → `43 passed, 1 skipped, 2 warnings in 75.47s (0:01:15)` (`test_06_and_07_persistence_and_stack_recovery` skipped by default unless `RUN_DOCKER_RESTART_TESTS=1`).

@@ -117,12 +117,12 @@ def _variables(engine_ids: list[int]) -> list[dict]:
 def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     ef = 'r._measurement == "engine_health" and r.dataset == "${dataset}" and r.engine_id =~ /^(${engine_id:pipe})$/'
     q_mon = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> keep(columns: ["engine_id"]) |> distinct(column: "engine_id") |> count()'
-    q_crit = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> last() |> group() |> filter(fn: (r) => r._value < {crit}.0) |> count()'
-    q_low = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> last() |> group() |> min()'
+    q_crit = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> filter(fn: (r) => r._value < {crit}.0) |> count()'
+    q_low = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> min()'
     q_dr = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => r._measurement == "drift" and r._field == "n_drifted") |> last()'
     q_xy = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul")) |> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["cycle"]) |> keep(columns: ["engine_id", "cycle", "predicted_rul"])'
-    q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> last() |> keep(columns: ["engine_id", "_value"]) |> group() |> sort(columns: ["_value"])'
-    q_tbl = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul")) |> group(columns: ["engine_id", "status", "model_version", "_field"]) |> last() |> pivot(rowKey: ["engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") |> group() |> keep(columns: ["engine_id", "cycle", "predicted_rul", "status", "model_version"]) |> sort(columns: ["predicted_rul"])'
+    q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> keep(columns: ["engine_id", "_value"]) |> group() |> sort(columns: ["_value"])'
+    q_tbl = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul")) |> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") |> group() |> keep(columns: ["engine_id", "cycle", "predicted_rul", "status", "model_version"]) |> sort(columns: ["predicted_rul"])'
     panels = [
         text(1, "CycleLeft — Santé de la flotte", f"**Chaque ligne correspond à un moteur.** RUL = cycles restants avant panne. **Vert** = sain (>= {warn}) · **Orange** = planifier maintenance ({crit}–{warn}) · **Rouge** = critique (< {crit}).", {"h": 3, "w": 24, "x": 0, "y": 0}, "Légende des seuils de santé RUL."),
         stat(2, "Moteurs surveillés", q_mon, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 6, "x": 0, "y": 3}, "Nombre de moteurs distincts ayant au moins une prédiction."),
@@ -174,7 +174,7 @@ def build_pipeline_diagnostics(engine_ids: list[int]) -> dict:
 
 
 def build_alert_files(crit: int) -> dict[Path, str]:
-    q = f'from(bucket: \\"{BUCKET}\\")\\n  |> range(start: 0)\\n  |> filter(fn: (r) => r._measurement == \\"engine_health\\" and r.dataset == \\"test\\" and r._field == \\"predicted_rul\\")\\n  |> group(columns: [\\"engine_id\\"])\\n  |> last()'
+    q = f'from(bucket: \\"{BUCKET}\\")\\n  |> range(start: 0)\\n  |> filter(fn: (r) => r._measurement == \\"engine_health\\" and r.dataset == \\"test\\" and r._field == \\"predicted_rul\\")\\n  |> keep(columns: [\\"_time\\", \\"_value\\", \\"_field\\", \\"engine_id\\"])\\n  |> group(columns: [\\"engine_id\\", \\"_field\\"])\\n  |> sort(columns: [\\"_time\\"])\\n  |> last()'
     rul_rule = (
         f"# {HEADER_NOTE}\napiVersion: 1\ndeleteRules:\n  - orgId: 1\n    uid: fd001-rul-below-25\ngroups:\n  - orgId: 1\n    name: cycleleft-engine-rul\n    folder: CycleLeft\n    interval: 1m\n    rules:\n"
         f"      - uid: cycleleft-rul-critical\n        title: RUL critique inférieure à {crit} cycles\n        condition: C\n        for: 2m\n        noDataState: OK\n        execErrState: Error\n"
