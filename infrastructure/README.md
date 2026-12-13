@@ -6,13 +6,13 @@ This directory contains the consolidated Docker Compose configuration artifacts 
 
 ```text
 MQTT Replay / Sensors
-   │  (Host: localhost:${MOSQUITTO_PORT:-1884} -> Container: mosquitto:1883)
+   │  (TLS 1.3 + auth — Host: localhost:${MOSQUITTO_TLS_PORT:-8883} -> Container: mosquitto:8883)
    ▼
-Eclipse Mosquitto 2 (d1-pm-mosquitto)
+Eclipse Mosquitto 2 (d1-pm-mosquitto)  [TLS-only port 8883, allow_anonymous false, per-role ACLs]
    │  topic: turbofan/raw/<engine_id>
    ▼
 Node-RED (d1-pm-nodered)  [Host: ${NODERED_PORT:-1881}]
-   │  Validates JSON schema, finite values, and conservative sensor bounds
+   │  Validates JSON schema, finite values, and per-sensor 1x-range training bounds
    │  POST http://fastapi:8000/telemetry/publish
    ▼
 FastAPI Producer Bridge & Inference API (d1-pm-fastapi)  [Host: ${FASTAPI_PORT:-8000}]
@@ -41,8 +41,12 @@ Stock `nodered/node-red:latest` does not ship with a built-in Kafka producer nod
 
 ### Directory Layout
 
-- `infrastructure/mosquitto/mosquitto.conf` — Mosquitto broker config (UTF-8 without BOM, LF, persistence enabled)
-- `infrastructure/nodered/flows.json` — Exportable Node-RED MQTT-to-Kafka validation flow
+- `infrastructure/mosquitto/mosquitto.conf` — Mosquitto TLS-only (`8883`) broker config (UTF-8 without BOM, LF, `allow_anonymous false`, `password_file`, `acl_file`, persistence enabled)
+- `infrastructure/mosquitto/acl.conf` — Per-role topic ACLs (`replay`: write `turbofan/raw/#`; `nodered`: read `turbofan/raw/#`, write `turbofan/clean/#` and `turbofan/rejected/#`; `health`: write `health/check`)
+- `infrastructure/mosquitto/make_certs.sh` — OpenSSL script generating local CA + server certificate (`SAN: mosquitto, localhost, 127.0.0.1`) into gitignored `infrastructure/mosquitto/certs/`
+- `infrastructure/mosquitto/entrypoint.sh` — Generates `/mosquitto/data/passwd` from `.env` secrets via `mosquitto_passwd -b` at container start
+- `infrastructure/nodered/flows.json` & `flows_cred.json` — Exportable Node-RED MQTT-to-Kafka validation flow (TLS `mqtts://mosquitto:8883` + env-backed credentials)
+- `infrastructure/nodered/compute_bounds.py` — Computes per-sensor `[min - range, max + range]` bounds strictly from `data/train_FD001.txt`
 - `infrastructure/grafana/provisioning/datasources/influxdb.yml` — Flux datasource wired via `.env`
 - `infrastructure/grafana/provisioning/dashboards/` — Dashboard provider and `fd001-overview.json`
 - `infrastructure/grafana/provisioning/alerting/rul-critical.yml` — Critical RUL `< 25` alert rule
@@ -67,15 +71,21 @@ Key variables:
 - `INFLUX_ORG=predictive-maintenance`
 - `INFLUX_BUCKET=engine-metrics`
 - `INFLUX_ADMIN_PASSWORD` / `INFLUX_TOKEN` / `GRAFANA_ADMIN_PASSWORD` — replace all `CHANGE_ME_*` placeholders
-- Host ports (defaults avoid `1883` and `1880` if other local MQTT/Node-RED containers exist):
-  - `MOSQUITTO_PORT=1884`
+- Mosquitto TLS & per-role ACL credentials (generate local certs once via `bash infrastructure/mosquitto/make_certs.sh`):
+  - `MOSQUITTO_TLS_PORT=8883` and `MQTT_PORT=8883`
+  - `MQTT_TLS=true` and `MQTT_CAFILE=infrastructure/mosquitto/certs/ca.crt`
+  - `MQTT_REPLAY_USER=replay` / `MQTT_REPLAY_PASS` (write `turbofan/raw/#`)
+  - `MQTT_NODERED_USER=nodered` / `MQTT_NODERED_PASS` (read `turbofan/raw/#`, write `turbofan/clean/#` and `turbofan/rejected/#`)
+  - `MQTT_HEALTH_PASS` (user `health`, write `health/check`)
+- Host ports:
+  - `MOSQUITTO_TLS_PORT=8883`
   - `NODERED_PORT=1881`
   - `KAFKA_PORT=9092`
   - `INFLUX_PORT=8086`
   - `GRAFANA_PORT=3000`
   - `MLFLOW_PORT=5000`
   - `FASTAPI_PORT=8000`
-- `MODEL_BACKEND=xgboost` (uses `models/xgboost/xgboost_fd001.json`; set `lstm` when LSTM artifacts or MLflow `@production` are present)
+- `MODEL_BACKEND=xgboost` (uses `models/xgboost/final_ensemble`; set `lstm` when LSTM artifacts or MLflow `@production` are present)
 
 > **Security note**: If running alongside an older local `C:\d1-infrastructure` stack whose `docker-compose.yml` held plaintext dev credentials, keep `.env` out of Git and rotate any reused tokens/passwords before sharing or deploying.
 
@@ -121,7 +131,7 @@ docker compose logs -f fastapi consumer nodered
 
 | Service | Container | Internal Address | Default Host URL / Port |
 |---|---|---|---|
-| Mosquitto MQTT | `d1-pm-mosquitto` | `mosquitto:1883` | `localhost:${MOSQUITTO_PORT:-1884}` |
+| Mosquitto MQTT (TLS) | `d1-pm-mosquitto` | `mqtts://mosquitto:8883` | `localhost:${MOSQUITTO_TLS_PORT:-8883}` |
 | Node-RED | `d1-pm-nodered` | `nodered:1880` | `http://localhost:${NODERED_PORT:-1881}` |
 | Kafka KRaft | `d1-pm-kafka` | `kafka:29092` | `localhost:${KAFKA_PORT:-9092}` |
 | InfluxDB 2.7 | `d1-pm-influxdb` | `influxdb:8086` | `http://localhost:${INFLUX_PORT:-8086}` |
@@ -165,7 +175,7 @@ Compose creates project-scoped named volumes under project `d1-predictive-mainte
 
 ## 10. Troubleshooting Common Problems
 
-- **Port already in use on Windows**: Check `netstat -ano | findstr :<PORT>` and adjust `MOSQUITTO_PORT`, `NODERED_PORT`, `KAFKA_PORT`, `INFLUX_PORT`, `GRAFANA_PORT`, `MLFLOW_PORT`, or `FASTAPI_PORT` (plus matching `*_URL` / `KAFKA_BOOTSTRAP` / `MQTT_PORT`) in `.env`.
+- **Port already in use on Windows**: Check `netstat -ano | findstr :<PORT>` and adjust `MOSQUITTO_TLS_PORT`, `NODERED_PORT`, `KAFKA_PORT`, `INFLUX_PORT`, `GRAFANA_PORT`, `MLFLOW_PORT`, or `FASTAPI_PORT` (plus matching `*_URL` / `KAFKA_BOOTSTRAP` / `MQTT_PORT`) in `.env`.
 - **Mosquitto exit code 3 (`Unknown configuration variable 'listener'`)**: Caused by a UTF-8 BOM at byte 0 of `mosquitto.conf`. Ensure the file is saved as UTF-8 **without** BOM and LF line endings.
 - **HTTP 400/403 calling `localhost`/`127.0.0.1` from Python**: Set `NO_PROXY=localhost,127.0.0.1` so `requests`, `mlflow`, and `influxdb-client` do not route loopback calls through an `HTTP_PROXY`.
 - **Cold-start healthcheck timeouts**: `mlflow` (initial SQLite/Alembic setup) and `fastapi` (importing PyTorch/XGBoost) can take 45–90s on first start; Compose healthchecks configure `start_period: 60s` and `90s` respectively.
