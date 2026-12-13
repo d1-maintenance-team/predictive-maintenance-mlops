@@ -23,25 +23,25 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED_REFERENCES = {
     "published_zheng_2017": {
         "name": "Zheng et al. (2017) — LSTM",
-        "citation": "S. Zheng, K. Ristovski, A. Farahat, C. Gupta, 'Long Short-Term Memory Network for Remaining Useful Life Estimation', IEEE ICPHM 2017 (DOI: 10.1109/ICPHM.2017.7998311, Table II)",
+        "citation": "S. Zheng, K. Ristovski, A. Farahat, C. Gupta, 'Long Short-Term Memory Network for Remaining Useful Life Estimation', IEEE ICPHM 2017 (DOI: 10.1109/ICPHM.2017.7998311, Tables III-IV pp. 6-7, cap=130 pp. 3-4; verified via web full-text excerpts, primary IEEE PDF unverified)",
         "rul_cap": 130,
         "rmse": 16.14,
         "mae": None,
         "nasa_score": 338.0,
         "overestimation_percentage": None,
         "protocol_note": "Official FD001 test (100 engines, last cycle); piecewise-linear training RUL cap=130; uncapped test truth.",
-        "comparable": "Contextual (reported literature metric; exact feature/clipping code unavailable)",
+        "comparable": "Contextual (unverified against primary IEEE PDF; exact feature/clipping code unavailable)",
     },
     "published_li_2018": {
         "name": "Li et al. (2018) — Deep CNN",
-        "citation": "X. Li, Q. Ding, J.-Q. Sun, 'Remaining useful life estimation in prognostics using deep convolution neural networks', Reliability Engineering & System Safety 172 (2018) 1-11 (DOI: 10.1016/j.ress.2017.11.021, Table 4)",
+        "citation": "X. Li, Q. Ding, J.-Q. Sun, 'Remaining useful life estimation in prognostics using deep convolution neural networks', Reliability Engineering & System Safety 172 (2018) 1-11 (DOI: 10.1016/j.ress.2017.11.021; verified via SciSpace/RePEc web summaries, primary Elsevier PDF unverified)",
         "rul_cap": 125,
         "rmse": 12.61,
         "mae": None,
         "nasa_score": 273.7,
         "overestimation_percentage": None,
-        "protocol_note": "Official FD001 test (100 engines, last window=30, 14 sensors); piecewise-linear RUL cap=125; 10-run average.",
-        "comparable": "Contextual (reported 10-run average; test-truth clipping not independently re-scored)",
+        "protocol_note": "Official FD001 test (100 engines, window=30, 14 sensors); piecewise-linear R_early=125; 10-run average.",
+        "comparable": "Contextual (unverified against primary Elsevier PDF; test-truth clipping not independently re-scored)",
     },
 }
 REFERENCE = PUBLISHED_REFERENCES["published_zheng_2017"]
