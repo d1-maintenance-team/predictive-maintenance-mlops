@@ -188,7 +188,7 @@ def run_consumer(args: argparse.Namespace) -> None:
                 if update.ready and update.window is not None:
                     ready_groups[(ds, update.engine_id)].append((record, update, msg))
 
-            points_to_write: list[Point] = []
+            points_by_bucket: dict[str, list[Point]] = collections.defaultdict(list)
             try:
                 for (ds, eid), items in ready_groups.items():
                     buf = get_buffer(ds)
@@ -201,6 +201,7 @@ def run_consumer(args: argparse.Namespace) -> None:
                     )
                     pred_by_cycle = {int(p["cycle"]): p for p in preds_list}
                     row_by_cycle = {int(r["cycle"]): r for r in full_window}
+                    target_bucket = f"{args.influx_bucket}-test" if ds == "itest" else args.influx_bucket
                     for record, upd, msg in items:
                         pred = pred_by_cycle.get(int(upd.cycle))
                         if pred is None:
@@ -219,7 +220,7 @@ def run_consumer(args: argparse.Namespace) -> None:
                         pt.field("event_ts", float(msg.get("event_ts", record.timestamp / 1000)))
                         pt.field("received_ts", time.time())
                         pt.time(record.timestamp * 1_000_000 + record.offset % 1_000_000)
-                        points_to_write.append(pt)
+                        points_by_bucket[target_bucket].append(pt)
                         processed += 1
 
                     last_upd = items[-1][1]
@@ -231,8 +232,14 @@ def run_consumer(args: argparse.Namespace) -> None:
                             f"lag={last_upd.event_lag_s:.2f}s | api={last_pred['latency_ms']}ms/row"
                         )
 
-                if points_to_write:
-                    write_api.write(bucket=args.influx_bucket, org=args.influx_org, record=points_to_write)
+                for bkt, pts in points_by_bucket.items():
+                    if bkt == f"{args.influx_bucket}-test":
+                        try:
+                            write_api.write(bucket=bkt, org=args.influx_org, record=pts)
+                        except Exception as exc:
+                            print(f"[ITEST SKIP] {bkt}: {exc}")
+                    else:
+                        write_api.write(bucket=bkt, org=args.influx_org, record=pts)
                 checkpoint_many(touched)
             except Exception as exc:
                 print(f"[PROCESSING ERROR - OFFSET UNCOMMITTED] {exc}")

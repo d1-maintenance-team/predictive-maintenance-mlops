@@ -56,12 +56,36 @@ KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "turbofan-telemetry")
 INFLUX_URL = os.getenv("INFLUX_URL", "http://localhost:8086")
 INFLUX_ORG = os.getenv("INFLUX_ORG", "predictive-maintenance")
 INFLUX_BUCKET = os.getenv("INFLUX_BUCKET", "engine-metrics")
+INFLUX_TEST_BUCKET = f"{INFLUX_BUCKET}-test"
 INFLUX_TOKEN = os.getenv("INFLUX_TOKEN", "")
 GRAFANA_PORT = int(os.getenv("GRAFANA_PORT", "3000"))
 GRAFANA_USER = os.getenv("GRAFANA_ADMIN_USER", "admin")
 GRAFANA_PASS = os.getenv("GRAFANA_ADMIN_PASSWORD", "")
 MLFLOW_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 FASTAPI_URL = os.getenv("FASTAPI_URL", "http://localhost:8000")
+
+
+@pytest.fixture
+def _itest_bucket():
+    """Create dedicated engine-metrics-test bucket and delete it in teardown (R6)."""
+    with InfluxDBClient(url=INFLUX_URL, token=INFLUX_TOKEN, org=INFLUX_ORG) as client:
+        bapi = client.buckets_api()
+        existing = bapi.find_bucket_by_name(INFLUX_TEST_BUCKET)
+        if existing is not None:
+            bapi.delete_bucket(existing)
+        bucket = bapi.create_bucket(bucket_name=INFLUX_TEST_BUCKET, org=INFLUX_ORG)
+    try:
+        yield INFLUX_TEST_BUCKET
+    finally:
+        time.sleep(1.5)
+        try:
+            with InfluxDBClient(url=INFLUX_URL, token=INFLUX_TOKEN, org=INFLUX_ORG) as client:
+                bapi = client.buckets_api()
+                b = bapi.find_bucket_by_name(INFLUX_TEST_BUCKET)
+                if b is not None:
+                    bapi.delete_bucket(b)
+        except Exception:
+            pass
 
 
 def _http_session() -> requests.Session:
@@ -313,7 +337,7 @@ def test_02_nodered_validation_and_kafka_delivery() -> None:
         consumer.close()
 
 
-def test_03_influxdb_and_e2e_consumer_pipeline() -> None:
+def test_03_influxdb_and_e2e_consumer_pipeline(_itest_bucket: str) -> None:
     """TEST 3: Python -> InfluxDB write/query AND full MQTT -> Consumer -> FastAPI -> InfluxDB pipeline."""
     _require_stack()
     e2e_eid = 991000 + int(time.time()) % 1000
@@ -323,14 +347,15 @@ def test_03_influxdb_and_e2e_consumer_pipeline() -> None:
         assert client.ping()
         buckets = {b.name for b in client.buckets_api().find_buckets().buckets}
         assert INFLUX_BUCKET in buckets
+        assert _itest_bucket in buckets
 
-        # Direct write & query
+        # Direct write & query in isolated test bucket (R6)
         write_api = client.write_api(write_options=SYNCHRONOUS)
         pt = Point("infra_probe").tag("probe_id", probe_id).field("val", 42.5)
-        write_api.write(bucket=INFLUX_BUCKET, org=INFLUX_ORG, record=pt)
+        write_api.write(bucket=_itest_bucket, org=INFLUX_ORG, record=pt)
 
         flux_probe = (
-            f'from(bucket: "{INFLUX_BUCKET}") |> range(start: -5m) '
+            f'from(bucket: "{_itest_bucket}") |> range(start: -5m) '
             f'|> filter(fn: (r) => r._measurement == "infra_probe" and r.probe_id == "{probe_id}")'
         )
         tables = client.query_api().query(flux_probe)
@@ -343,7 +368,7 @@ def test_03_influxdb_and_e2e_consumer_pipeline() -> None:
             time.sleep(0.05)
 
         flux_e2e = (
-            f'from(bucket: "{INFLUX_BUCKET}") |> range(start: -5m) '
+            f'from(bucket: "{_itest_bucket}") |> range(start: -5m) '
             f'|> filter(fn: (r) => r._measurement == "engine_health" and r.engine_id == "{e2e_eid}" and r._field == "predicted_rul")'
         )
         ruls = []
@@ -351,28 +376,11 @@ def test_03_influxdb_and_e2e_consumer_pipeline() -> None:
         while time.time() < deadline:
             tables = client.query_api().query(flux_e2e)
             ruls = [rec.get_value() for t in tables for rec in t.records]
-            if ruls:
+            if len(ruls) >= 2:
                 break
             time.sleep(1.0)
         assert len(ruls) >= 1, f"Expected E2E predicted_rul in InfluxDB for engine_id={e2e_eid}"
         os.environ["LAST_E2E_ENGINE_ID"] = str(e2e_eid)
-
-        # Clean up integration-test points so engine-metrics stays pollution-free (B7)
-        delete_api = client.delete_api()
-        delete_api.delete(
-            "1970-01-01T00:00:00Z",
-            "2100-01-01T00:00:00Z",
-            predicate='dataset="itest"',
-            bucket=INFLUX_BUCKET,
-            org=INFLUX_ORG,
-        )
-        delete_api.delete(
-            "1970-01-01T00:00:00Z",
-            "2100-01-01T00:00:00Z",
-            predicate='_measurement="infra_probe"',
-            bucket=INFLUX_BUCKET,
-            org=INFLUX_ORG,
-        )
 
 
 def test_04_grafana_datasource_and_dashboard_query() -> None:
