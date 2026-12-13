@@ -274,9 +274,11 @@ def fit_fold(
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            old_scale = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
-            scheduler.step()
+            if scaler.get_scale() >= old_scale:
+                scheduler.step()
 
         if swa_model is not None and epoch >= swa_start:
             swa_model.update_parameters(model)
