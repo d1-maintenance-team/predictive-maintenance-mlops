@@ -170,7 +170,7 @@ def test_02_nodered_validation_and_kafka_delivery() -> None:
         # 1. Malformed payloads (missing sensors & out-of-range value) -> must be rejected by Node-RED
         _publish_mqtt(f"turbofan/raw/{bad_eid}", json.dumps({"engine_id": bad_eid, "cycle": 1}))
         oob = _sample_payload(bad_eid, 2)
-        oob["sensors"]["s2"] = 99999.0
+        oob["sensors"]["s4"] = 9999.0
         _publish_mqtt(f"turbofan/raw/{bad_eid}", json.dumps(oob))
 
         # 2. Valid payload -> must flow MQTT -> Node-RED -> FastAPI /telemetry/publish -> Kafka
@@ -194,6 +194,16 @@ def test_02_nodered_validation_and_kafka_delivery() -> None:
         assert len(matched) == 1, "Valid Node-RED event did not arrive in Kafka"
         assert matched[0][0] == str(good_eid).encode("utf-8")
         assert matched[0][1]["cycle"] == 1
+
+        # Verify rejected s4=9999 cycle never reached InfluxDB
+        with InfluxDBClient(url=INFLUX_URL, token=INFLUX_TOKEN, org=INFLUX_ORG) as client:
+            flux_bad = (
+                f'from(bucket: "{INFLUX_BUCKET}") |> range(start: -5m) '
+                f'|> filter(fn: (r) => r._measurement == "engine_health" and r.engine_id == "{bad_eid}")'
+            )
+            bad_tables = client.query_api().query(flux_bad)
+            bad_rows = [rec.get_value() for t in bad_tables for rec in t.records]
+            assert not bad_rows, f"Rejected engine {bad_eid} leaked into InfluxDB: {bad_rows}"
     finally:
         consumer.close()
 
