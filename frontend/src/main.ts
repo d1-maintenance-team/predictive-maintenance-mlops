@@ -10,7 +10,7 @@ import { PROJECT_NAME, PROJECT_SLOGAN, TEAM_LINE } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
 import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
 import { initLoader } from "./loader";
-import { initCinema, setCinemaHpcStatus } from "./cinema";
+import { initCinema, setCinemaLive } from "./cinema";
 import {
   renderDriftDiagram,
   renderModelChart,
@@ -88,7 +88,15 @@ function updateHpcFromSelection(): void {
   const row = fleetMap.get(selectedEngineId) ?? null;
   const rul = row ? row.predicted_rul : null;
   if (turbofanRig) turbofanRig.setHpcColor(rulHex(rul));
-  setCinemaHpcStatus(row ? (row.status.toUpperCase() as "CRITICAL" | "WARNING" | "NORMAL") : null);
+  setCinemaLive(row);
+  const liveTxt = document.getElementById("nav-live-text");
+  if (liveTxt && fleetMap.size) {
+    let crit = 0;
+    fleetMap.forEach((r) => { if (r.status.toUpperCase() === "CRITICAL") crit += 1; });
+    liveTxt.textContent = currentLang === "fr"
+      ? `${fleetMap.size} moteurs · ${crit} critiques`
+      : `${fleetMap.size} engines · ${crit} critical`;
+  }
 
   const rulEl = document.getElementById("live-rul");
   const stEl = document.getElementById("live-status");
