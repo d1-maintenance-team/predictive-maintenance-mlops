@@ -418,7 +418,11 @@ def write_protocol() -> dict[str, Any]:
 
 
 def _log_mlflow_trial(trial_num: int, cfg: dict[str, Any], metrics: dict[str, Any], seconds: float) -> None:
+    if os.getenv("SKIP_MLFLOW", "0") == "1":
+        return
     try:
+        os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1")
+        os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "3")
         import mlflow
 
         uri = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")

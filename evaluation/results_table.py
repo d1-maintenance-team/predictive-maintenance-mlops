@@ -34,6 +34,21 @@ def collect_rows(root: Path = ROOT) -> list[dict]:
             }
         )
 
+    v7 = _load_json(root / "artifacts" / "lstm_v7" / "official.json")
+    if v7 and "official_test_cv20" in v7:
+        m = v7["official_test_cv20"]
+        rows.append(
+            {
+                "model": "LSTM v7 GPU 20-model ensemble (Workstream E)",
+                "rul_cap": int(v7.get("cap", 125)),
+                "rmse": float(m["rmse"]),
+                "mae": float(m["mae"]),
+                "nasa_score": float(m["nasa_score_sum"]),
+                "overestimation_pct": float(m["overestimation_pct"]),
+                "source": "artifacts/lstm_v7/official.json",
+            }
+        )
+
     lstm_metrics = _load_json(root / "artifacts" / "lstm" / "metrics.json")
     if lstm_metrics and "test" in lstm_metrics:
         t = lstm_metrics["test"]

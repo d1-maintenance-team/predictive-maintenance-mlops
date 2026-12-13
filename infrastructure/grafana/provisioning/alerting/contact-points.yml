@@ -6,5 +6,9 @@ contactPoints:
     receivers:
       - uid: fastapi-alerts-webhook
         type: webhook
-        settings: {url: http://fastapi:8000/alerts, httpMethod: POST}
+        settings:
+          url: http://fastapi:8000/alerts
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: "${FASTAPI_API_KEY}"
         disableResolveMessage: false

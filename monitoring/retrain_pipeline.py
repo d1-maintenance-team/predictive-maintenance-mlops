@@ -224,7 +224,11 @@ def _train_xgb_candidate(
 
 def reload_fastapi(api_url: str) -> bool:
     try:
-        resp = requests.post(f"{api_url.rstrip('/')}/reload", timeout=15)
+        headers = {}
+        key = os.getenv("FASTAPI_API_KEY", "").strip()
+        if key:
+            headers["X-API-Key"] = key
+        resp = requests.post(f"{api_url.rstrip('/')}/reload", headers=headers, timeout=15)
         resp.raise_for_status()
         print(f"[FastAPI] Hot-reloaded production model: {resp.json()}")
         return True

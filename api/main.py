@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -32,6 +32,17 @@ MODEL_BACKEND = os.getenv("MODEL_BACKEND", "auto").lower()
 XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/final_ensemble"))
 WARNING_THRESHOLD = float(os.getenv("RUL_WARNING", os.getenv("RUL_WARNING_THRESHOLD", "50.0")))
 CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL", os.getenv("RUL_CRITICAL_THRESHOLD", "20.0")))
+
+
+def _verify_api_key(x_api_key: str | None, authorization: str | None) -> None:
+    expected = os.getenv("FASTAPI_API_KEY", "").strip()
+    if not expected:
+        return
+    bearer = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        bearer = authorization[7:].strip()
+    if (x_api_key or "").strip() != expected and bearer != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -341,8 +352,12 @@ def predict(req: PredictRequest, explain: bool = False) -> PredictResponse:
 
 
 @app.post("/reload")
-def reload_model() -> dict:
+def reload_model(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict:
     """Hot-reload the latest champion weights & scalers after MLOps retraining."""
+    _verify_api_key(x_api_key, authorization)
     try:
         bundle = _load_bundle()
         with _lock:
@@ -424,8 +439,13 @@ def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
 
 
 @app.post("/alerts")
-def receive_alert(payload: dict[str, Any]) -> dict:
+def receive_alert(
+    payload: dict[str, Any],
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict:
     """Receive Grafana webhook alert notifications (keeps last 50 in memory)."""
+    _verify_api_key(x_api_key, authorization)
     entry = {
         "received_at": datetime.now(timezone.utc).isoformat(),
         "status": payload.get("status", "firing"),

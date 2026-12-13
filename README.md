@@ -1,12 +1,16 @@
-# FD001 predictive maintenance
+# CycleLeft — Real-Time Turbofan RUL Prediction (NASA C-MAPSS FD001)
 
-Local MQTT, Node-RED, Kafka KRaft, FastAPI, InfluxDB, Grafana and MLflow pipeline for remaining useful life in cycles.
+*How many cycles does this engine have left?* Local MQTT (TLS + ACL), Node-RED, Kafka KRaft, FastAPI, InfluxDB 2, Grafana, Evidently, MLflow, and a Three.js 3D scroll-story frontend — all in one `docker-compose.yml`.
 
-## Start
+## Quick Start (One Command)
 
-Copy `.env.example` to `.env` and set the three password/token values. Place the NASA FD001 files in `data/` and the XGBoost bundle in `models/xgboost/final_ensemble/`. The bundle contains all five models, matching normalizers and metadata. These files are ignored by Git. The local MLflow registry also holds an XGBoost version.
-
-Run `docker compose up -d --build --wait`. Open http://localhost:8000 for the engine cutaway and use the wheel, trackpad, slider or keyboard to reach the high-pressure compressor. Select an engine and open Grafana. Credentials are stored in the local `.env`. The API health endpoint reports the loaded model and version.
+1. Copy `.env.example` to `.env`, set credentials, and place the NASA C-MAPSS FD001 files in `data/`.
+2. Run `.\scripts\demo.ps1` (generates local Mosquitto TLS certs if missing, starts all 9 Compose services, replays 10 test engines including critical engines, verifies alerts, and runs a simulated drift replay).
+3. Open:
+   - **CycleLeft 3D Frontend**: http://localhost:8000/ (legacy 2D cutaway at `/legacy`)
+   - **Grafana Fleet Health**: http://localhost:3000/d/fleet-health
+   - **MLflow Model Registry**: http://127.0.0.1:5000/
+   - **Node-RED Edge Gateway**: http://localhost:1881/
 
 Publish sample telemetry with `python -m simulator.replay_mqtt --engines 31 --rate 1 --limit 60`. The Grafana dashboard uses the last 30 minutes and refreshes every five seconds. For MQTT-to-Kafka routing, Node-RED subscribes to `turbofan/raw/+`, enforces per-sensor training bounds, and POSTs valid JSON to FastAPI's `/telemetry/publish` endpoint rather than running a separate bridge service. FastAPI then produces each event to Kafka topic `turbofan-telemetry` keyed by `engine_id`, and the rolling consumer records RUL and sensor data in InfluxDB.
 
@@ -32,9 +36,12 @@ Generated from saved artifacts via `python -m evaluation.results_table`:
 
 | Model | RUL Cap | Test RMSE | Test MAE | NASA Score | Overestimation % | Artifact |
 |---|---:|---:|---:|---:|---:|---|
-| XGBoost 5-fold ensemble (champion) | 130 | 10.786 | 8.204 | 168.82 | 53.0% | `artifacts/reference_fd001/comparison.json` |
+| XGBoost 5-fold ensemble (champion, `@production`) | 130 | 10.786 | 8.204 | 168.82 | 53.0% | `artifacts/reference_fd001/comparison.json` |
+| LSTM v7 GPU 20-model ensemble (Workstream E) | 130 | 11.811 | 9.037 | 220.51 | 54.0% | `artifacts/lstm_v7/official.json` |
 | Conv1D-BiLSTM-Attention 5-fold (archived v6) | 125 | 14.323 | 10.836 | 305.49 | 47.0% | `artifacts/lstm/metrics.json` |
 | LSTM nested CPU-study candidate (8 epochs) | 125 | 15.644 | 11.637 | 319.03 | 28.0% | `artifacts/lstm_official/comparison.json` |
+| Published ref: Li et al. (2018) Deep CNN *(unverified primary PDF)* | 125 | 12.610 | — | 273.70 | — | `artifacts/reference_fd001/comparison_table.md` |
+| Published ref: Zheng et al. (2017) LSTM *(unverified primary PDF)* | 130 | 16.140 | — | 338.00 | — | `artifacts/reference_fd001/comparison_table.md` |
 
 The official test was already known during this project. See `artifacts/lstm_official/` for per-engine predictions and `artifacts/lstm_study/` for the nested validation records, uncertainty intervals, configurations and plots. These generated artifacts are local and ignored by Git.
 

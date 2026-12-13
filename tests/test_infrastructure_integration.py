@@ -398,8 +398,13 @@ def test_04_grafana_datasource_and_dashboard_query() -> None:
         dash = sess.get(f"{base}/api/dashboards/uid/{uid}", timeout=10)
         assert dash.status_code == 200, f"Missing dashboard {uid}: {dash.text}"
 
-    # Verify FastAPI /alerts webhook & /api/engines endpoints (B5 & B7)
-    r_post = sess.post(f"{FASTAPI_URL}/alerts", json={"status": "firing", "title": "itest-alert", "alerts": [{"labels": {"engine_id": "31"}}]}, timeout=5)
+    # Verify FastAPI X-API-Key enforcement (F8), /alerts webhook (B5) & /api/engines (B7)
+    api_key = os.getenv("FASTAPI_API_KEY", "").strip()
+    if api_key:
+        r_unauth = _http_session().post(f"{FASTAPI_URL}/reload", timeout=5)
+        assert r_unauth.status_code == 401, f"Expected 401 without X-API-Key, got {r_unauth.status_code}"
+    hdrs = {"X-API-Key": api_key} if api_key else {}
+    r_post = sess.post(f"{FASTAPI_URL}/alerts", headers=hdrs, json={"status": "firing", "title": "itest-alert", "alerts": [{"labels": {"engine_id": "31"}}]}, timeout=5)
     assert r_post.status_code == 200 and r_post.json()["accepted"] is True
     r_get = sess.get(f"{FASTAPI_URL}/alerts", timeout=5)
     assert r_get.status_code == 200 and r_get.json()["count"] >= 1

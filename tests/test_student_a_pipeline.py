@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import time
 
@@ -81,7 +82,9 @@ def test_mlflow_full_5fold_registration_and_fastapi_serving(monkeypatch) -> None
 
     _, test_df, rul_df = load_fd001("data", rul_cap=125)
     with TestClient(app) as client:
-        r_reload = client.post("/reload")
+        api_key = os.getenv("FASTAPI_API_KEY", "").strip()
+        hdrs = {"X-API-Key": api_key} if api_key else {}
+        r_reload = client.post("/reload", headers=hdrs)
         assert r_reload.status_code == 200, r_reload.text
 
         h = client.get("/health").json()

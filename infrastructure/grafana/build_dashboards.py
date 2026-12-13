@@ -188,7 +188,13 @@ def build_alert_files(crit: int) -> dict[Path, str]:
         f"          - refId: B\n            datasourceUid: __expr__\n            relativeTimeRange: {{from: 0, to: 0}}\n            model: {{datasource: {{type: __expr__, uid: __expr__}}, expression: A, reducer: last, refId: B, type: reduce, settings: {{mode: dropNN}}}}\n"
         f"          - refId: C\n            datasourceUid: __expr__\n            relativeTimeRange: {{from: 0, to: 0}}\n            model: {{datasource: {{type: __expr__, uid: __expr__}}, expression: B, refId: C, type: threshold, conditions: [{{evaluator: {{params: [{crit}], type: lt}}, operator: {{type: and}}, query: {{params: [C]}}, reducer: {{type: last}}, type: query}}]}}\n"
     )
-    cp = f"# {HEADER_NOTE}\napiVersion: 1\ncontactPoints:\n  - orgId: 1\n    name: fastapi-alerts\n    receivers:\n      - uid: fastapi-alerts-webhook\n        type: webhook\n        settings: {{url: http://fastapi:8000/alerts, httpMethod: POST}}\n        disableResolveMessage: false\n"
+    cp = (
+        f"# {HEADER_NOTE}\napiVersion: 1\ncontactPoints:\n  - orgId: 1\n    name: fastapi-alerts\n    receivers:\n"
+        f"      - uid: fastapi-alerts-webhook\n        type: webhook\n        settings:\n"
+        f"          url: http://fastapi:8000/alerts\n          httpMethod: POST\n"
+        f"          authorization_scheme: Bearer\n          authorization_credentials: \"${{FASTAPI_API_KEY}}\"\n"
+        f"        disableResolveMessage: false\n"
+    )
     pol = f"# {HEADER_NOTE}\napiVersion: 1\npolicies:\n  - orgId: 1\n    receiver: fastapi-alerts\n    group_by: ['alertname', 'engine_id']\n    group_wait: 10s\n    group_interval: 1m\n    repeat_interval: 5m\n"
     return {ALERT_DIR / "rul-critical.yml": rul_rule, ALERT_DIR / "contact-points.yml": cp, ALERT_DIR / "notification-policies.yml": pol}
 

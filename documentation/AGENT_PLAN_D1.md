@@ -514,27 +514,27 @@ After F2, F6 and F8, rerun `docker stats --no-stream` during `scripts/demo.ps1` 
 
 | Requirement | Source | Status before | Task | Evidence after |
 |---|---|---|---|---|
-| Simulated sensors / dataset replay | Consignes A1 | OK | — | |
-| Local Docker Compose, no paid cloud | Consignes A2 | OK | A8 pin images | |
-| Free tools only | Consignes A3 | OK | D1 self-hosted fonts, no CDN | |
-| Fits the machine (consignes: 8 GB minimum, 16 GB advised for Kafka; this machine: 16 GB) | Consignes A4 | Unverified | A8, F RAM check (≤ 10 GB) | |
-| One `docker-compose.yml` with Mosquitto, Node-RED, InfluxDB/Timescale, Grafana | Consignes | OK | — | |
-| Mosquitto with **TLS and ACL** | Consignes diagram | **Missing** | A4 | |
-| Node-RED: validation, rules, edge gateway | Consignes diagram | Partial (weak bounds) | A1 | |
-| Grafana: dashboards **and alerts** | Consignes diagram | Unreadable; alert has no destination | B | |
-| Full chain sensor → broker → processing → storage → visualisation | Consignes | OK | B6 demo data | |
-| Git repository | Consignes | OK, but much uncommitted work | §0.7 | |
-| Wokwi public-broker bridge | Consignes | N/A (Python replay used) | — | |
-| C-MAPSS replayed as an MQTT stream → Kafka KRaft | Subject 1 | OK | A3 optional | |
-| Compare 2 RUL models, versioned in MLflow | Subject 2 | Partial | A5, E | |
-| Serve the best model via FastAPI | Subject 3 | Served model ≠ registry champion | A5 | |
-| RUL of every engine in Grafana | Subject 3 | Exists, hard to read | B2 | |
-| Evidently drift → trigger retraining | Subject 4 | Not scheduled; decision not from Evidently; wrong family | A6 | |
-| FD001 RMSE vs a published reference | Subject objective | 1 reference, unverified protocol | A7 | |
-| Retraining demonstrated after simulated drift | Subject objective | Script exists, not live | A6 | |
-| Challenge: series windowing | Subject | OK | E3.5 | |
-| Challenge: normalization per operating regime | Subject | Code OK, not evidenced | E3.6 notebook | |
-| Challenge: message order and delay | Subject | Code OK, not demonstrable | A2 | |
+| Simulated sensors / dataset replay | Consignes A1 | OK | — | `simulator/replay_mqtt.py`, `scripts/replay_all.ps1`, `scripts/demo_replay.ps1` |
+| Local Docker Compose, no paid cloud | Consignes A2 | OK | A8 pin images | All 9 services pinned in `docker-compose.yml` (`grafana:13.3.2`, `node-red:5.0.10`, `kafka:3.9.0`, `influxdb:2.7`, `mlflow:v3.18.0`, `mosquitto:2`) |
+| Free tools only | Consignes A3 | OK | D1 self-hosted fonts, no CDN | Self-hosted `@fontsource/archivo` + `@fontsource/architects-daughter` in Vite dist (`192.5 KB` gzipped JS) |
+| Fits the machine (consignes: 8 GB minimum, 16 GB advised for Kafka; this machine: 16 GB) | Consignes A4 | Unverified | A8, F RAM check (≤ 10 GB) | Peak RAM **3.63 GiB** measured via `docker stats --no-stream` during 100-engine replay + drift-monitor (WSL2 `MemTotal=9.71 GiB`) |
+| One `docker-compose.yml` with Mosquitto, Node-RED, InfluxDB/Timescale, Grafana | Consignes | OK | — | Single `docker-compose.yml` with 9 healthy services (`d1-pm-*`) |
+| Mosquitto with **TLS and ACL** | Consignes diagram | **Missing** | A4 | TLS-only port `8883`, `allow_anonymous false`, per-user ACLs (`replay`, `nodered`, `health`), verified in `test_01_mosquitto_tls_and_acl` |
+| Node-RED: validation, rules, edge gateway | Consignes diagram | Partial (weak bounds) | A1 | Per-sensor 1× training-range bounds (`compute_bounds.py`), 0% false rejection on clean & `+2.5σ/+4σ` drift, `s4=9999` rejected (`test_nodered_bounds.py`, `test_02`) |
+| Grafana: dashboards **and alerts** | Consignes diagram | Unreadable; alert has no destination | B | Generated dark French dashboards (`fleet-health`, `pipeline-diagnostics`), unified `20/50` thresholds, firing alert webhook → FastAPI `POST /alerts`, `documentation/evidence/grafana_fleet.png` |
+| Full chain sensor → broker → processing → storage → visualisation | Consignes | OK | B6 demo data | 100/100 test engines in InfluxDB, `scripts/demo.ps1`, CycleLeft 3D frontend (`documentation/evidence/frontend_scene_{0,3,6,8}.png`) |
+| Git repository | Consignes | OK, but much uncommitted work | §0.7 | Clean local commits per task on `feature/final-polish` (no push without approval) |
+| Wokwi public-broker bridge | Consignes | N/A (Python replay used) | — | Python MQTT TLS replay used |
+| C-MAPSS replayed as an MQTT stream → Kafka KRaft | Subject 1 | OK | A3 optional | MQTT TLS → Node-RED → FastAPI `/telemetry/publish` → Kafka KRaft 3.9.0 (`turbofan-telemetry`, 3 partitions, keyed by `engine_id`) |
+| Compare 2 RUL models, versioned in MLflow | Subject 2 | Partial | A5, E | XGBoost 5-fold (`10.786` RMSE, `168.82` NASA) vs LSTM v7 GPU 20-model (`11.811` RMSE, `220.51` NASA) & v6 (`14.323`), all logged & versioned in MLflow |
+| Serve the best model via FastAPI | Subject 3 | Served model ≠ registry champion | A5 | FastAPI loads `models:/fd001_rul_champion@production` (XGBoost 5-fold), `/health` reports `source: mlflow:...`, `registered_model`, `version`, `alias` |
+| RUL of every engine in Grafana | Subject 3 | Exists, hard to read | B2, B7 | `1..100` custom variable (`dataset=test/train`), `range(start: 0)` fleet & XY panels, `100/100` engines populated, zero fake IDs `>= 990000` |
+| Evidently drift → trigger retraining | Subject 4 | Not scheduled; decision not from Evidently; wrong family | A6, R1 | Calibrated normed Wasserstein (`0/20` clean false alarms, `20/20` drift), `drift-monitor` service, safety-gated retrain in MLflow (`evidently_drift.png`, `mlflow_registry.png`) |
+| FD001 RMSE vs a published reference | Subject objective | 1 reference, unverified protocol | A7 | `artifacts/reference_fd001/comparison_table.md`: XGBoost (`10.786`), LSTM v7 (`11.811`), LSTM v6 (`14.323`) vs Li 2018 (`12.61`) & Zheng 2017 (`16.14`) with citations & protocol notes |
+| Retraining demonstrated after simulated drift | Subject objective | Script exists, not live | A6, R1 | Live `--drift` replay → `dataset_drift=1` (`7/14` sensors) → MLflow run `ed496d44570b49b29d502eadea9eece4`, gate decision logged, alias preserved |
+| Challenge: series windowing | Subject | OK | E3.5 | Zero-padded masked causal windows (`W=40`) + `EngineRollingBuffer` (`tests/test_lstm_v7.py`, `tests/test_student_a_pipeline.py`) |
+| Challenge: normalization per operating regime | Subject | Code OK, not evidenced | E3.6 | `RegimeNormalizer` (KMeans on `setting_1..3`, fold-local scalers; `k=1` FD001, `k=6` FD002/FD004) |
+| Challenge: message order and delay | Subject | Code OK, not demonstrable | A2 | `--shuffle-window`, `--delay-prob`, `--duplicate-prob`, `--outlier-prob`, `LATE_HORIZON`, `documentation/ORDER_AND_DELAY.md` |
 
 ---
 
