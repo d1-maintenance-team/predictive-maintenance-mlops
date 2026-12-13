@@ -176,6 +176,7 @@ services:
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
       INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
       INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
+      LATE_HORIZON: "${LATE_HORIZON:-400}"
     volumes:
       - ./data:/app/data
     depends_on:

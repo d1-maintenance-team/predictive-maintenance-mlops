@@ -38,11 +38,13 @@ class EngineRollingBuffer:
         window_size: int = 40,
         ema_warmup: int = 360,
         min_cycles_to_predict: int | None = None,
+        late_horizon: int | None = None,
     ):
         if window_size < 1:
             raise ValueError("window_size must be >= 1")
         self.window_size = window_size
         self.max_keep = window_size + max(0, ema_warmup)
+        self.late_horizon = self.max_keep if late_horizon is None else max(1, int(late_horizon))
         self.min_cycles_to_predict = window_size if min_cycles_to_predict is None else max(1, min_cycles_to_predict)
         self._store: dict[int, dict[int, dict[str, Any]]] = {}
         self._max_cycle: dict[int, int] = {}
@@ -94,8 +96,8 @@ class EngineRollingBuffer:
         buf = self._store.setdefault(eid, {})
         cur_max = self._max_cycle.get(eid, 0)
 
-        # 1. Drop severely late events outside the retained history horizon (`max_keep`)
-        if cur_max > 0 and cyc <= cur_max - self.max_keep:
+        # 1. Drop severely late events outside the configured late horizon (default `max_keep`)
+        if cur_max > 0 and cyc <= cur_max - self.late_horizon:
             self.stats["late_dropped"] += 1
             return BufferUpdate(
                 ready=False,

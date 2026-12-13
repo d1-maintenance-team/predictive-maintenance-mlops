@@ -14,3 +14,13 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **Updated:** `infrastructure/nodered/flows.json` (`Validate schema and sensor bounds` now enforces per-sensor `BOUNDS`, calls `node.warn(...)` with reason, and routes rejections to `Rejected telemetry`).
 - **Updated:** `tests/test_infrastructure_integration.py` (`test_02_nodered_validation_and_kafka_delivery` publishes `s4=9999.0` and asserts zero Kafka records and zero InfluxDB points for the rejected engine while a valid message flows through).
 - **Accept check:** `docker compose restart nodered` + `pytest -q tests/test_infrastructure_integration.py -k test_02` → `1 passed` (9.48s). Node-RED logs confirmed `[warn] [function:Validate schema and sensor bounds] Rejected telemetry (engine=990942, cycle=2): sensor s4=9999 outside training bounds [1376.326, 1447.414]`.
+
+## A2 — Demonstrable "Order and Delay" Challenge
+
+- **Updated:** `simulator/replay_mqtt.py` with deterministic `--seed` and fault-injection options: `--shuffle-window`, `--delay-prob`, `--delay-cycles`, `--duplicate-prob`, and `--outlier-prob` (injects `s4=9999.0`), preserving `--drift` and `--drift-sigma`.
+- **Updated:** `streaming/windowing.py`, `streaming/consumer.py`, and `docker-compose.yml` to expose configurable `LATE_HORIZON` (env / `--late-horizon`, default `400`, set to `30` during short demos).
+- **Created:** `documentation/ORDER_AND_DELAY.md` (trace generated directly from `EngineRollingBuffer`) and `tests/test_order_and_delay.py`.
+- **Accept check:**
+  - `pytest -q tests/test_order_and_delay.py` → `2 passed` (1.70s).
+  - Live replay with `LATE_HORIZON=30` on engines `3,4,5` and `6` with all fault injections enabled produced non-zero counters in InfluxDB: `{'out_of_order_fixed': 12, 'duplicates_ignored': 2, 'late_dropped': 1}`, and Node-RED logs showed `[warn] [function:Validate schema and sensor bounds] Rejected telemetry ... sensor s4=9999 outside training bounds [1376.326, 1447.414]`.
+  - Restored `consumer` to default `LATE_HORIZON=400`.

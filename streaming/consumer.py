@@ -109,6 +109,7 @@ def run_consumer(args: argparse.Namespace) -> None:
         window_size=args.window_size,
         ema_warmup=360,
         min_cycles_to_predict=args.min_cycles,
+        late_horizon=args.late_horizon,
     )
     recorder = LiveWindowRecorder(csv_path=args.live_csv, max_rows=args.live_max_rows)
     predict_url = f"{args.api_url.rstrip('/')}/predict"
@@ -206,6 +207,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--offset-reset", choices=["earliest", "latest"], default="earliest")
     p.add_argument("--window-size", type=int, default=40)
     p.add_argument("--min-cycles", type=int, default=int(os.getenv("MIN_CYCLES_TO_PREDICT", "5")))
+    p.add_argument("--late-horizon", type=int, default=int(os.getenv("LATE_HORIZON", "400")))
     p.add_argument("--api-url", default=os.getenv("FASTAPI_URL", "http://localhost:8000"))
     p.add_argument("--influx-url", default=os.getenv("INFLUX_URL", "http://localhost:8086"))
     p.add_argument("--influx-token", default=os.getenv("INFLUX_TOKEN"))

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
+import random
 import time
 from pathlib import Path
 
@@ -58,6 +60,68 @@ def selected_rows(data, engine_selection: str):
         yield from group.itertuples(index=False)
 
 
+def apply_fault_injections(
+    messages: list[dict],
+    *,
+    seed: int = 42,
+    shuffle_window: int = 0,
+    delay_prob: float = 0.0,
+    delay_cycles: int = 0,
+    duplicate_prob: float = 0.0,
+    outlier_prob: float = 0.0,
+) -> tuple[list[tuple[dict, int]], dict[str, int]]:
+    """Apply deterministic out-of-order, delay, duplicate, and outlier injections.
+
+    Returns (events, stats) where each event is (message_dict, extra_delay_steps).
+    """
+    rng = random.Random(seed)
+    ordered = [copy.deepcopy(m) for m in messages]
+    stats = {"shuffled_blocks": 0, "delayed": 0, "duplicated": 0, "outliers": 0}
+
+    if shuffle_window > 1:
+        for start in range(0, len(ordered), shuffle_window):
+            block = ordered[start : start + shuffle_window]
+            if len(block) > 1:
+                rng.shuffle(block)
+                ordered[start : start + shuffle_window] = block
+                stats["shuffled_blocks"] += 1
+
+    emitted: list[tuple[dict, int]] = []
+    delayed_queue: list[tuple[int, dict, int]] = []
+    step = 0
+
+    def _emit_one(msg: dict, delay_steps: int) -> None:
+        out = copy.deepcopy(msg)
+        if outlier_prob > 0.0 and rng.random() < outlier_prob:
+            out["sensors"]["s4"] = 9999.0
+            stats["outliers"] += 1
+        emitted.append((out, delay_steps))
+        if duplicate_prob > 0.0 and rng.random() < duplicate_prob:
+            emitted.append((copy.deepcopy(out), delay_steps))
+            stats["duplicated"] += 1
+
+    for msg in ordered:
+        step += 1
+        still_waiting: list[tuple[int, dict, int]] = []
+        for release_step, held_msg, held_steps in delayed_queue:
+            if release_step <= step:
+                _emit_one(held_msg, held_steps)
+            else:
+                still_waiting.append((release_step, held_msg, held_steps))
+        delayed_queue = still_waiting
+
+        if delay_prob > 0.0 and delay_cycles > 0 and rng.random() < delay_prob:
+            delayed_queue.append((step + delay_cycles, msg, delay_cycles))
+            stats["delayed"] += 1
+        else:
+            _emit_one(msg, 0)
+
+    for _, held_msg, held_steps in sorted(delayed_queue, key=lambda item: item[0]):
+        _emit_one(held_msg, held_steps)
+
+    return emitted, stats
+
+
 def replay(args):
     try:
         import paho.mqtt.client as mqtt
@@ -66,6 +130,16 @@ def replay(args):
     training = load_cmapss(args.train)
     test = load_cmapss(args.input)
     offsets = make_sensor_offsets(training, args.drift_sigma) if args.drift else {}
+    raw_messages = [make_message(row, offsets=offsets) for row in selected_rows(test, args.engines)]
+    events, inj_stats = apply_fault_injections(
+        raw_messages,
+        seed=args.seed,
+        shuffle_window=args.shuffle_window,
+        delay_prob=args.delay_prob,
+        delay_cycles=args.delay_cycles,
+        duplicate_prob=args.duplicate_prob,
+        outlier_prob=args.outlier_prob,
+    )
     client = mqtt.Client(client_id=f"fd001-replay-{int(time.time())}")
     client.connect(args.host, args.port, keepalive=60)
     client.loop_start()
@@ -73,8 +147,9 @@ def replay(args):
     count = 0
     try:
         last_sent = time.monotonic()
-        for row in selected_rows(test, args.engines):
-            message = make_message(row, offsets=offsets)
+        for message, delay_steps in events:
+            message = copy.deepcopy(message)
+            message["event_ts"] = float(time.time() - delay_steps * interval)
             topic = f"turbofan/raw/{message['engine_id']}"
             info = client.publish(topic, json.dumps(message, allow_nan=False), qos=1)
             info.wait_for_publish(timeout=10)
@@ -90,7 +165,7 @@ def replay(args):
     finally:
         client.loop_stop()
         client.disconnect()
-    print(f"Published {count} cycles to turbofan/raw/<engine_id>; drift={args.drift}")
+    print(f"Published {count} cycles to turbofan/raw/<engine_id>; drift={args.drift}; faults={inj_stats}")
 
 
 def parse_args():
@@ -103,10 +178,22 @@ def parse_args():
     parser.add_argument("--engines", default="all", help="all or comma-separated engine IDs")
     parser.add_argument("--drift", action="store_true", help="Add +2.5 training standard deviations to five sensors")
     parser.add_argument("--drift-sigma", type=float, default=2.5)
+    parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed for fault injection")
+    parser.add_argument("--shuffle-window", type=int, default=0, help="Permute messages within blocks of K")
+    parser.add_argument("--delay-prob", type=float, default=0.0, help="Probability of delaying a message")
+    parser.add_argument("--delay-cycles", type=int, default=0, help="Hold delayed messages back by D messages")
+    parser.add_argument("--duplicate-prob", type=float, default=0.0, help="Probability of duplicating an emitted message")
+    parser.add_argument("--outlier-prob", type=float, default=0.0, help="Probability of injecting an s4=9999 outlier")
     parser.add_argument("--limit", type=int, default=0, help="Optional maximum messages")
     args = parser.parse_args()
     if args.rate <= 0 or args.port < 1 or args.port > 65535:
         parser.error("--rate must be positive and --port must be 1..65535")
+    for name in ("delay_prob", "duplicate_prob", "outlier_prob"):
+        val = getattr(args, name)
+        if not 0.0 <= val <= 1.0:
+            parser.error(f"--{name.replace('_', '-')} must be in [0, 1]")
+    if args.shuffle_window < 0 or args.delay_cycles < 0:
+        parser.error("--shuffle-window and --delay-cycles must be >= 0")
     return args
 
 
