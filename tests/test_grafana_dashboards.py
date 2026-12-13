@@ -64,3 +64,28 @@ def test_fleet_health_stat_queries_return_single_table_single_row() -> None:
         if "ConnectionError" in type(exc).__name__ or "NewConnectionError" in str(exc):
             pytest.skip(f"InfluxDB unreachable: {exc}")
         raise
+
+
+def test_fleet_health_lists_healthy_engines_next_to_maintenance_queue() -> None:
+    """Selecting all engines must show every engine: queue (RUL < warn) + healthy table (RUL >= warn)."""
+    import json
+
+    from infrastructure.grafana.build_dashboards import _load_thresholds
+
+    _, warn = _load_thresholds()
+    dash = json.loads(Path("infrastructure/grafana/provisioning/dashboards/fleet-health.json").read_text(encoding="utf-8"))
+    panels = {p["title"]: p for p in dash["panels"]}
+    queue = panels["File de maintenance"]["targets"][0]["query"]
+    healthy = panels["Moteurs sains (NORMAL)"]["targets"][0]["query"]
+    assert f"r.predicted_rul < {warn}.0" in queue
+    assert f"r.predicted_rul >= {warn}.0" in healthy
+    # the two tables partition the fleet with the same engine selection
+    assert "${engine_id:pipe}" in healthy
+    # no panel overlaps another
+    cells = set()
+    for p in dash["panels"]:
+        g = p["gridPos"]
+        for x in range(g["x"], g["x"] + g["w"]):
+            for y in range(g["y"], g["y"] + g["h"]):
+                assert (x, y) not in cells, f"overlap at {(x, y)} ({p['title']})"
+                cells.add((x, y))

@@ -523,7 +523,7 @@
       "id": 8,
       "type": "table",
       "title": "File de maintenance",
-      "description": "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire.",
+      "description": "Moteurs critiques et à surveiller triés par RUL croissante (les moteurs sains sont listés juste en dessous). Cliquer sur un moteur pour isoler sa trajectoire.",
       "gridPos": {
         "h": 14,
         "w": 24,
@@ -689,6 +689,163 @@
       }
     },
     {
+      "id": 16,
+      "type": "table",
+      "title": "Moteurs sains (NORMAL)",
+      "description": "Tous les moteurs sélectionnés dont la RUL prédite est ≥ 50 cycles (aucune action requise), triés par RUL croissante : les premiers sont les prochains à passer en surveillance.",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-fd001"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-fd001"
+          },
+          "query": "import \"math\"\nfrom(bucket: \"engine-metrics\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"engine_health\" and r.dataset == \"${dataset}\" and r.engine_id =~ /^(${engine_id:pipe})$/ and (r._field == \"cycle\" or r._field == \"predicted_rul\" or r._field == \"rul_low\" or r._field == \"rul_high\")) |> pivot(rowKey: [\"_time\", \"engine_id\", \"status\", \"model_version\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group(columns: [\"engine_id\"]) |> sort(columns: [\"_time\"]) |> last(column: \"cycle\") |> group() |> filter(fn: (r) => r.predicted_rul >= 50.0) |> sort(columns: [\"predicted_rul\"]) |> map(fn: (r) => ({Moteur: r.engine_id, \"RUL prédite\": r.predicted_rul, Intervalle: string(v: int(v: math.round(x: r.rul_low))) + \"–\" + string(v: int(v: math.round(x: r.rul_high))) + \" c.\", \"Cycle actuel\": r.cycle, État: r.status, \"Marge avant surveillance\": string(v: int(v: math.round(x: r.predicted_rul - 50.0))) + \" cycles\", \"Dernière mesure\": r._time}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucun moteur sain dans la sélection"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Moteur"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Voir trajectoire moteur ${__value.raw}",
+                    "url": "/d/fleet-health?var-dataset=${dataset}&var-engine_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RUL prédite"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "cycles"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 20
+                    },
+                    {
+                      "color": "green",
+                      "value": 50
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "État"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "CRITICAL": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "WARNING": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "NORMAL": {
+                        "color": "green",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dernière mesure"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "RUL prédite",
+            "desc": false
+          }
+        ],
+        "footer": {
+          "enablePagination": false
+        }
+      }
+    },
+    {
       "id": 6,
       "type": "xychart",
       "title": "RUL prédite vs réelle selon le cycle",
@@ -697,7 +854,7 @@
         "h": 10,
         "w": 14,
         "x": 0,
-        "y": 23
+        "y": 35
       },
       "datasource": {
         "type": "influxdb",
@@ -786,7 +943,7 @@
         "h": 10,
         "w": 10,
         "x": 14,
-        "y": 23
+        "y": 35
       },
       "datasource": {
         "type": "influxdb",
@@ -850,7 +1007,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 33
+        "y": 45
       },
       "datasource": {
         "type": "influxdb",
@@ -914,7 +1071,7 @@
         "h": 8,
         "w": 8,
         "x": 12,
-        "y": 33
+        "y": 45
       },
       "datasource": {
         "type": "influxdb",
@@ -957,7 +1114,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 33
+        "y": 45
       },
       "datasource": {
         "type": "influxdb",
@@ -1010,7 +1167,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 37
+        "y": 49
       },
       "datasource": {
         "type": "influxdb",

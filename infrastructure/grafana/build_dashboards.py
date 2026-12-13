@@ -150,6 +150,19 @@ def maintenance_table(pid: int, title: str, query: str, crit: int, warn: int, po
     }
 
 
+def healthy_table(pid: int, title: str, query: str, crit: int, warn: int, pos: dict, desc: str) -> dict:
+    """Companion of the maintenance queue: every selected engine above the warning threshold."""
+    base = maintenance_table(pid, title, query, crit, warn, pos, desc)
+    drop = {"Priorité", "Alerte depuis"}
+    base["fieldConfig"]["overrides"] = [o for o in base["fieldConfig"]["overrides"] if o["matcher"]["options"] not in drop]
+    base["fieldConfig"]["overrides"].append(
+        {"matcher": {"id": "byName", "options": "Dernière mesure"}, "properties": [{"id": "unit", "value": "dateTimeFromNow"}]}
+    )
+    base["fieldConfig"]["defaults"] = {"noValue": "Aucun moteur sain dans la sélection"}
+    base["options"]["sortBy"] = [{"displayName": "RUL prédite", "desc": False}]
+    return base
+
+
 def timeseries(pid: int, title: str, query: str, unit: str, pos: dict, desc: str) -> dict:
     return {
         "id": pid, "type": "timeseries", "title": title, "description": desc, "gridPos": pos,
@@ -189,6 +202,24 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
     q_rmse_last = f'import "math"\nfrom(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "sq_error") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> mean() |> map(fn: (r) => ({{r with _value: math.sqrt(x: r._value)}}))'
     q_xy = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "true_rul" or r._field == "rul_low" or r._field == "rul_high")) |> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") |> group(columns: ["engine_id"]) |> sort(columns: ["cycle"]) |> keep(columns: ["engine_id", "cycle", "predicted_rul", "true_rul", "rul_low", "rul_high"])'
     q_bar = f'from(bucket: "{BUCKET}") |> range(start: 0) |> filter(fn: (r) => {ef} and r._field == "predicted_rul") |> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last() |> group() |> sort(columns: ["_value"]) |> limit(n: 20) |> map(fn: (r) => ({{Moteur: "Moteur " + r.engine_id, _value: r._value}}))'
+    q_healthy = (
+        f'import "math"\n'
+        f'from(bucket: "{BUCKET}") |> range(start: 0) '
+        f'|> filter(fn: (r) => {ef} and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) '
+        f'|> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") '
+        f'|> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle") '
+        f'|> group() |> filter(fn: (r) => r.predicted_rul >= {warn}.0) '
+        f'|> sort(columns: ["predicted_rul"]) '
+        f'|> map(fn: (r) => ({{'
+        f'Moteur: r.engine_id, '
+        f'"RUL prédite": r.predicted_rul, '
+        f'Intervalle: string(v: int(v: math.round(x: r.rul_low))) + "–" + string(v: int(v: math.round(x: r.rul_high))) + " c.", '
+        f'"Cycle actuel": r.cycle, '
+        f'État: r.status, '
+        f'"Marge avant surveillance": string(v: int(v: math.round(x: r.predicted_rul - {warn}.0))) + " cycles", '
+        f'"Dernière mesure": r._time'
+        f'}}))'
+    )
     q_tbl = (
         f'import "math"\n'
         f'from(bucket: "{BUCKET}") |> range(start: 0) '
@@ -229,22 +260,23 @@ def build_fleet_health(crit: int, warn: int, engine_ids: list[int]) -> dict:
         stat(5, "Dérive", q_dr, "short", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 3}, {"color": "red", "value": 5}]}, {"h": 4, "w": 4, "x": 12, "y": 5}, "Statut Evidently sur 14 capteurs (seuil 30%). Cliquer pour voir les diagnostics.", mappings=drift_mappings, links=[{"title": "Voir le détail", "url": "/d/pipeline-diagnostics"}], fields_regex="/.*/"),
         stat(9, "RMSE direct (cap 130)", q_rmse, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 15}, {"color": "red", "value": 25}]}, {"h": 4, "w": 4, "x": 16, "y": 5}, "RMSE direct (tous cycles, vérité plafonnée à 130 cycles, cohérente avec le plafond du modèle)."),
         stat(11, "RMSE dernier cycle", q_rmse_last, "cycles", {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 13}, {"color": "red", "value": 16}]}, {"h": 4, "w": 4, "x": 20, "y": 5}, "RMSE sur le dernier cycle rejoué de chaque moteur (protocole officiel FD001 = 10.79 cycles)."),
-        maintenance_table(8, "File de maintenance", q_tbl, crit, warn, {"h": 14, "w": 24, "x": 0, "y": 9}, "Moteurs critiques et à surveiller triés par RUL croissante. Cliquer sur un moteur pour isoler sa trajectoire."),
-        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 23}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
-        bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 23}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
+        maintenance_table(8, "File de maintenance", q_tbl, crit, warn, {"h": 14, "w": 24, "x": 0, "y": 9}, "Moteurs critiques et à surveiller triés par RUL croissante (les moteurs sains sont listés juste en dessous). Cliquer sur un moteur pour isoler sa trajectoire."),
+        healthy_table(16, "Moteurs sains (NORMAL)", q_healthy, crit, warn, {"h": 12, "w": 24, "x": 0, "y": 23}, f"Tous les moteurs sélectionnés dont la RUL prédite est ≥ {warn} cycles (aucune action requise), triés par RUL croissante : les premiers sont les prochains à passer en surveillance."),
+        xy(6, "RUL prédite vs réelle selon le cycle", q_xy, crit, warn, {"h": 10, "w": 14, "x": 0, "y": 35}, "Trajectoire RUL (plafond 130 = moteur sain), bande d'incertitude (F2) et vérité terrain (F1)."),
+        bargauge(7, "20 moteurs les plus urgents (plafond 130)", q_bar, crit, warn, {"h": 10, "w": 10, "x": 14, "y": 35}, "Les 20 moteurs les plus urgents triés par RUL croissante. La RUL est plafonnée à 130 cycles : un moteur à 130 est considéré sain."),
         {
             "id": 12, "type": "bargauge", "title": "Scores de dérive par capteur (Wasserstein vs seuil 0.8)",
             "description": "Distance de Wasserstein normalisée par capteur lors du dernier contrôle Evidently (seuil d'alerte = 0.8).",
-            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 33}, "datasource": DS_REF, "targets": _flux(q_dr_scores),
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 45}, "datasource": DS_REF, "targets": _flux(q_dr_scores),
             "fieldConfig": {
                 "defaults": {"unit": "short", "min": 0, "max": 2.5, "noValue": NO_VALUE, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": None}, {"color": "orange", "value": 0.6}, {"color": "red", "value": 0.8}]}},
                 "overrides": [],
             },
             "options": {"orientation": "horizontal", "displayMode": "gradient", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^_value$/", "values": True}, "showUnfilled": True},
         },
-        timeseries(13, "Historique de dérive (capteurs en dérive)", q_dr_hist, "short", {"h": 8, "w": 8, "x": 12, "y": 33}, "Évolution du nombre de capteurs en dérive (seuil dataset = 5 / 14, soit 30 %)."),
-        stat(14, "Dernier contrôle", q_dr_ts, "dateTimeFromNow", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 33}, "Horodatage relatif du dernier contrôle Evidently."),
-        stat(15, "Taille fenêtre", q_dr_win, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 37}, "Nombre d'observations capteurs dans la fenêtre analysée par Evidently."),
+        timeseries(13, "Historique de dérive (capteurs en dérive)", q_dr_hist, "short", {"h": 8, "w": 8, "x": 12, "y": 45}, "Évolution du nombre de capteurs en dérive (seuil dataset = 5 / 14, soit 30 %)."),
+        stat(14, "Dernier contrôle", q_dr_ts, "dateTimeFromNow", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 45}, "Horodatage relatif du dernier contrôle Evidently."),
+        stat(15, "Taille fenêtre", q_dr_win, "short", {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}, {"h": 4, "w": 4, "x": 20, "y": 49}, "Nombre d'observations capteurs dans la fenêtre analysée par Evidently."),
     ]
     return {
         "uid": "fleet-health", "title": f"{PROJECT_NAME} — Santé de la flotte", "description": HEADER_NOTE,
