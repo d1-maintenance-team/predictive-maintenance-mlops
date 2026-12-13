@@ -1,12 +1,12 @@
-# CycleLeft — Defense Notes (Project D1, NASA C-MAPSS FD001)
+# ARGUS-X — Defense Notes (Project D1, NASA C-MAPSS FD001)
 
 Team: Jihan Benzerkane & Maroua Arbouni · ENSAH TDIA2 2026/2027.
 All numbers and architectural claims below come strictly from this repository's code and generated artifacts.
 
 ---
 
-### 1. What problem does CycleLeft solve?
-CycleLeft predicts the **Remaining Useful Life (RUL)** — in flight cycles — of turbofan engines suffering **High-Pressure Compressor (HPC) degradation** (NASA C-MAPSS FD001), in real time over a local IoT/MLOps pipeline, so maintenance happens before failure without premature overhaul.
+### 1. What problem does ARGUS-X solve?
+ARGUS-X predicts the **Remaining Useful Life (RUL)** — in flight cycles — of turbofan engines suffering **High-Pressure Compressor (HPC) degradation** (NASA C-MAPSS FD001), in real time over a local IoT/MLOps pipeline, so maintenance happens before failure without premature overhaul.
 
 ### 2. Why is the entire cloud reproduced locally in one `docker-compose.yml`?
 Per the course consignes, no paid cloud or credit card is allowed. One `docker-compose.yml` orchestrates all 9 open-source services (`mosquitto`, `nodered`, `kafka` in KRaft mode, `influxdb`, `grafana`, `mlflow`, `fastapi`, `consumer`, `drift-monitor`) with explicit `mem_limit` caps staying at **3.63 GiB peak RAM** during full 100-engine replay (well under the 10 GB budget on a 16 GB machine).
@@ -48,4 +48,4 @@ Comparing truncated test prefixes against full run-to-failure training trajector
 `drift-monitor` runs periodically, logs drift metrics to InfluxDB, and triggers `monitoring/retrain_pipeline.py` when `dataset_drift == 1`. The pipeline retrains the active `@production` model family on drift-augmented training engines, logs the candidate to MLflow, and promotes `@production` + calls `POST /reload` **only if** the candidate beats the champion on held-out validation engines under both clean and drifted conditions.
 
 ### 15. How are thresholds, uncertainty, explanations, and alerts unified?
-`RUL_CRITICAL=20` and `RUL_WARNING=50` are defined once in `.env` and shared by FastAPI, Grafana dashboards/alerts, `GET /api/maintenance-plan`, and the CycleLeft 3D frontend. FastAPI computes ensemble uncertainty (`rul_low` / `rul_high` = mean ± 1.645σ), classifies status conservatively from `rul_low`, optionally returns top-3 sensor TreeSHAP factors (`POST /predict?explain=true`), and receives live Grafana critical alerts at `POST /alerts`.
+`RUL_CRITICAL=20` and `RUL_WARNING=50` are defined once in `.env` and shared by FastAPI, Grafana dashboards/alerts, `GET /api/maintenance-plan`, and the ARGUS-X 3D frontend. FastAPI computes ensemble uncertainty (`rul_low` / `rul_high` = mean ± 1.645σ), classifies status conservatively from `rul_low`, optionally returns top-3 sensor TreeSHAP factors (`POST /predict?explain=true`), and receives live Grafana critical alerts at `POST /alerts`.

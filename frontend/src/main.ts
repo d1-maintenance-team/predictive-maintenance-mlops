@@ -5,8 +5,15 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 
+import { PROJECT_NAME, PROJECT_SLOGAN } from "./brand";
 import { applyLanguage, Lang, TRANSLATIONS } from "./i18n";
-import { applyPaletteTokens, CyclePalette, resolvePalette } from "./palettes";
+import { applyPaletteTokens, ArgusPalette, resolvePalette } from "./palettes";
+import { initLoader } from "./loader";
+import {
+  renderDriftDiagram,
+  renderModelChart,
+  renderPipelineDiagram,
+} from "./diagrams";
 import { buildAirplane } from "./scene/airplane";
 import { buildTurbofan, TurbofanRig } from "./scene/turbofan";
 import { buildTelemetryFlow } from "./scene/particles";
@@ -23,8 +30,19 @@ interface FleetRow {
   recommended_action?: string;
 }
 
-const activePalette: CyclePalette = resolvePalette();
+const activePalette: ArgusPalette = resolvePalette();
 applyPaletteTokens(activePalette);
+
+// Enforce single brand constant on DOM
+document.title = `${PROJECT_NAME} — ${PROJECT_SLOGAN}`;
+const navBrand = document.getElementById("brand-name-nav");
+if (navBrand) navBrand.textContent = PROJECT_NAME;
+const heroTag = document.getElementById("brand-hero-tag");
+if (heroTag) heroTag.textContent = PROJECT_NAME;
+const heroSlogan = document.getElementById("brand-hero-slogan");
+if (heroSlogan) heroSlogan.textContent = PROJECT_SLOGAN;
+
+const loader = initLoader();
 
 let currentLang: Lang = "fr";
 let selectedEngineId = 31;
@@ -32,7 +50,23 @@ let grafanaPort = 3000;
 let thresholds = { critical: 20, warning: 50, rul_cap: 130 };
 let fleetMap = new Map<number, FleetRow>();
 let turbofanRig: TurbofanRig | null = null;
-let lastDrift: Record<string, unknown> | null = null;
+let lastDrift: { dataset_drift?: number | boolean; n_drifted?: number; drift_share?: number; promoted?: number } | null = null;
+let lastModels: Array<{ key: string; label: string; rmse: number }> = [
+  { key: "xgboost", label: "XGBoost (5-fold)", rmse: 10.79 },
+  { key: "lstm_v7", label: "LSTM v7 (GPU)", rmse: 11.81 },
+  { key: "published_li_2018", label: "Li et al. 2018 (CNN)", rmse: 12.61 },
+  { key: "published_zheng_2017", label: "Zheng et al. 2017 (LSTM)", rmse: 16.14 },
+];
+
+// Initial diagrams render immediately so zero blank boxes exist even before API responds
+function renderAllDiagrams(): void {
+  const pipeSlot = document.getElementById("pipeline-diagram");
+  if (pipeSlot) renderPipelineDiagram(pipeSlot);
+  const modelSlot = document.getElementById("model-chart");
+  if (modelSlot) renderModelChart(modelSlot, lastModels);
+  const driftSlot = document.getElementById("drift-diagram");
+  if (driftSlot) renderDriftDiagram(driftSlot, lastDrift);
+}
 
 function rulHex(rul: number | null): number {
   if (rul === null) return activePalette.healthyHex;
@@ -66,10 +100,15 @@ function updateHpcFromSelection(): void {
     return;
   }
   if (rulEl) {
-    const band = row.rul_low != null && row.rul_high != null
-      ? ` (${Math.round(row.rul_low)}–${Math.round(row.rul_high)})`
-      : "";
-    rulEl.textContent = `${row.predicted_rul.toFixed(1)}${band}`;
+    rulEl.textContent = row.predicted_rul.toFixed(1);
+  }
+  const unitEl = document.querySelector<HTMLElement>(".rul-unit");
+  if (unitEl) {
+    const ci =
+      row.rul_low != null && row.rul_high != null
+        ? ` · IC ${Math.round(row.rul_low)}–${Math.round(row.rul_high)}`
+        : "";
+    unitEl.textContent = `${dict.cyclesLeft}${ci}`;
   }
   if (stEl) {
     const st = row.status.toUpperCase();
@@ -82,36 +121,54 @@ function updateHpcFromSelection(): void {
   }
 }
 
-function renderSparkline(points: Array<{ cycle: number; predicted_rul: number }>): void {
+function renderRulCurve(points: Array<{ cycle: number; predicted_rul: number }>): void {
   const svg = document.getElementById("sparkline");
   if (!svg) return;
   if (!points.length) {
-    svg.innerHTML = `<text x="180" y="64" fill="${activePalette.muted}" font-size="12" text-anchor="middle">${TRANSLATIONS[currentLang].noData}</text>`;
+    svg.innerHTML = `<text x="210" y="72" fill="#5A4B5A" font-size="12" text-anchor="middle">${TRANSLATIONS[currentLang].noData}</text>`;
     return;
   }
-  const w = 360;
-  const h = 120;
-  const pad = 10;
+  const w = 420;
+  const h = 140;
+  const padL = 34;
+  const padR = 14;
+  const padT = 10;
+  const padB = 22;
   const minC = points[0].cycle;
   const maxC = Math.max(points[points.length - 1].cycle, minC + 1);
   const maxR = Math.max(thresholds.rul_cap, 130);
-  const sx = (c: number) => pad + ((c - minC) / (maxC - minC)) * (w - pad * 2);
-  const sy = (r: number) => h - pad - (Math.max(0, Math.min(maxR, r)) / maxR) * (h - pad * 2);
-  const yCrit = sy(thresholds.critical);
-  const yWarn = sy(thresholds.warning);
+  const sx = (c: number) => padL + ((c - minC) / (maxC - minC)) * (w - padL - padR);
+  const sy = (r: number) => h - padB - (Math.max(0, Math.min(maxR, r)) / maxR) * (h - padT - padB);
+
+  const y0 = sy(0);
+  const y20 = sy(thresholds.critical);
+  const y50 = sy(thresholds.warning);
+  const y130 = sy(maxR);
   const poly = points.map((p) => `${sx(p.cycle).toFixed(1)},${sy(p.predicted_rul).toFixed(1)}`).join(" ");
   const last = points[points.length - 1];
   const stroke =
     last.predicted_rul < thresholds.critical
-      ? activePalette.critical
+      ? "#E3515B"
       : last.predicted_rul < thresholds.warning
-      ? activePalette.warning
-      : activePalette.data;
+      ? "#8B2E3D"
+      : "#2F4A72";
+
   svg.innerHTML = `
-    <line x1="${pad}" y1="${yWarn.toFixed(1)}" x2="${w - pad}" y2="${yWarn.toFixed(1)}" stroke="${activePalette.warning}" stroke-opacity="0.4" stroke-dasharray="3 3"/>
-    <line x1="${pad}" y1="${yCrit.toFixed(1)}" x2="${w - pad}" y2="${yCrit.toFixed(1)}" stroke="${activePalette.critical}" stroke-opacity="0.65" stroke-dasharray="4 3"/>
-    <polyline fill="none" stroke="${stroke}" stroke-width="2.4" points="${poly}"/>
-    <circle cx="${sx(last.cycle).toFixed(1)}" cy="${sy(last.predicted_rul).toFixed(1)}" r="4" fill="${stroke}"/>
+    <!-- Shaded warning (20..50) and critical (0..20) bands -->
+    <rect x="${padL}" y="${y50.toFixed(1)}" width="${w - padL - padR}" height="${(y20 - y50).toFixed(1)}" fill="#FFE3D6" fill-opacity="0.65" />
+    <rect x="${padL}" y="${y20.toFixed(1)}" width="${w - padL - padR}" height="${(y0 - y20).toFixed(1)}" fill="#FFC6B8" fill-opacity="0.72" />
+    <line x1="${padL}" y1="${y50.toFixed(1)}" x2="${w - padR}" y2="${y50.toFixed(1)}" stroke="#8B2E3D" stroke-width="1" stroke-dasharray="4 3" />
+    <line x1="${padL}" y1="${y20.toFixed(1)}" x2="${w - padR}" y2="${y20.toFixed(1)}" stroke="#E3515B" stroke-width="1.2" stroke-dasharray="4 3" />
+    <line x1="${padL}" y1="${y130.toFixed(1)}" x2="${padL}" y2="${y0.toFixed(1)}" stroke="#2F4A72" stroke-opacity="0.35" />
+    <line x1="${padL}" y1="${y0.toFixed(1)}" x2="${w - padR}" y2="${y0.toFixed(1)}" stroke="#2F4A72" stroke-opacity="0.35" />
+    <text x="${padL - 5}" y="${y130 + 4}" text-anchor="end" font-size="9.5" fill="#5A4B5A">${maxR}</text>
+    <text x="${padL - 5}" y="${y50 + 3}" text-anchor="end" font-size="9.5" font-weight="700" fill="#8B2E3D">50</text>
+    <text x="${padL - 5}" y="${y20 + 3}" text-anchor="end" font-size="9.5" font-weight="700" fill="#E3515B">20</text>
+    <text x="${padL - 5}" y="${y0 + 3}" text-anchor="end" font-size="9.5" fill="#5A4B5A">0</text>
+    <text x="${padL}" y="${h - 5}" font-size="9.5" fill="#5A4B5A">c.${minC}</text>
+    <text x="${w - padR}" y="${h - 5}" text-anchor="end" font-size="9.5" fill="#5A4B5A">c.${maxC}</text>
+    <polyline fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round" points="${poly}" />
+    <circle cx="${sx(last.cycle).toFixed(1)}" cy="${sy(last.predicted_rul).toFixed(1)}" r="4.5" fill="${stroke}" stroke="#FFF7F2" stroke-width="1.5" />
   `;
 }
 
@@ -120,32 +177,14 @@ async function loadEngineHistory(eid: number): Promise<void> {
     const res = await fetch(`/api/engine/${eid}/history?dataset=test`);
     if (!res.ok) return;
     const data = await res.json();
-    renderSparkline(data.points ?? []);
+    renderRulCurve(data.points ?? []);
   } catch {
-    renderSparkline([]);
+    renderRulCurve([]);
   }
-}
-
-function renderDriftCard(): void {
-  const el = document.getElementById("drift-card");
-  if (!el) return;
-  const dict = TRANSLATIONS[currentLang];
-  if (!lastDrift) {
-    el.innerHTML = `<div class="ledger-row"><dt>${dict.driftState}</dt><dd>${dict.noData}</dd></div>`;
-    return;
-  }
-  const detected = Boolean(lastDrift.dataset_drift);
-  const nDrifted = Number(lastDrift.n_drifted ?? 0);
-  const share = Number(lastDrift.drift_share ?? 0) * 100;
-  el.innerHTML = `
-    <div class="ledger-row"><dt>${dict.driftState}</dt><dd>${detected ? dict.driftDetected : dict.driftStable}</dd></div>
-    <div class="ledger-row"><dt>${dict.driftSensors}</dt><dd>${nDrifted} / 14</dd></div>
-    <div class="ledger-row"><dt>${dict.driftShare}</dt><dd>${share.toFixed(1)} %</dd></div>
-  `;
 }
 
 async function hydrateLiveData(): Promise<void> {
-  const pill = document.getElementById("api-status-pill");
+  const statusInline = document.getElementById("api-status-inline");
   try {
     const [enginesRes, fleetRes, cardRes, driftRes, alertsRes] = await Promise.all([
       fetch("/api/engines?dataset=test"),
@@ -156,10 +195,7 @@ async function hydrateLiveData(): Promise<void> {
     ]);
     if (!fleetRes.ok) throw new Error("API unavailable");
 
-    if (pill) {
-      pill.textContent = TRANSLATIONS[currentLang].apiOnline;
-      pill.className = "status-dot-label ok";
-    }
+    if (statusInline) statusInline.textContent = TRANSLATIONS[currentLang].apiOnline;
 
     const fleet = await fleetRes.json();
     if (fleet.thresholds) thresholds = fleet.thresholds;
@@ -188,31 +224,14 @@ async function hydrateLiveData(): Promise<void> {
 
     if (cardRes.ok) {
       const card = await cardRes.json();
-      const barsEl = document.getElementById("model-bars");
-      const metaEl = document.getElementById("model-meta");
-      const items: Array<{ key: string; label: string; rmse: number; cls: string }> = card.comparison ?? [];
-      if (barsEl && items.length) {
-        const maxV = Math.max(...items.map((x) => x.rmse), 18);
-        barsEl.innerHTML = items
-          .map((x) => {
-            const barCls = x.key === "xgboost" ? "" : x.key === "lstm_v7" ? "attention" : "ref";
-            return `
-          <div class="bar-row">
-            <span>${x.label}</span>
-            <div class="bar-track"><div class="bar-fill ${barCls}" style="width:${Math.min(100, (x.rmse / maxV) * 100).toFixed(1)}%"></div></div>
-            <strong>${x.rmse.toFixed(2)}</strong>
-          </div>`;
-          })
-          .join("");
-      }
-      if (metaEl && card.champion) {
-        metaEl.textContent = `Champion: ${card.champion.model_type} (${card.champion.registered_model ?? "local"} v${card.champion.version ?? "?"}) · cap ${card.champion.rul_cap}`;
-      }
+      const items: Array<{ key: string; label: string; rmse: number }> = (card.comparison ?? []).filter(
+        (x: { key: string }) => x.key !== "lstm_v6"
+      );
+      if (items.length) lastModels = items;
     }
 
     if (driftRes.ok) {
       lastDrift = await driftRes.json();
-      renderDriftCard();
     }
 
     if (alertsRes.ok) {
@@ -221,20 +240,20 @@ async function hydrateLiveData(): Promise<void> {
       if (ul) {
         const rows = (al.alerts ?? []).slice(0, 3);
         ul.innerHTML = rows.length
-          ? rows.map((a: { title?: string }) => `<li>${a.title || "Alert"}</li>`).join("")
+          ? rows.map((a: { title?: string }) => `<li>${a.title || "Alerte"}</li>`).join("")
           : `<li class="empty">${TRANSLATIONS[currentLang].noAlerts}</li>`;
       }
     }
 
+    renderAllDiagrams();
     updateHpcFromSelection();
     await loadEngineHistory(selectedEngineId);
   } catch {
-    if (pill) {
-      pill.textContent = TRANSLATIONS[currentLang].apiOffline;
-      pill.className = "status-dot-label err";
-    }
-    renderDriftCard();
+    if (statusInline) statusInline.textContent = TRANSLATIONS[currentLang].apiOffline;
+    renderAllDiagrams();
     updateHpcFromSelection();
+  } finally {
+    loader.markDataReady();
   }
 }
 
@@ -242,9 +261,10 @@ function init3D(): void {
   const canvas = document.getElementById("scene-canvas") as HTMLCanvasElement;
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   } catch {
     document.getElementById("webgl-fallback")?.classList.remove("hidden");
+    loader.markSceneReady();
     return;
   }
 
@@ -255,34 +275,31 @@ function init3D(): void {
   renderer.toneMappingExposure = activePalette.exposure;
 
   const scene = new THREE.Scene();
-  const bgHero = new THREE.Color(activePalette.sceneBgHex);
-  const bgCutaway = new THREE.Color(activePalette.sceneCutawayHex);
-  const bgLive = bgHero.clone();
-  scene.background = bgLive;
-  scene.fog = new THREE.FogExp2(activePalette.sceneBgHex, 0.022);
+  // Transparent WebGL background lets the warm #FFE3D6 -> #FFF7F2 -> #EEF0F6 sky gradient shine cleanly
+  scene.background = null;
 
-  // Calibrated PMREM environment (dimmed so metallic blades never wash out to white!)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = activePalette.mode === "light" ? 0.55 : 0.45;
+  scene.environmentIntensity = activePalette.mode === "light" ? 0.58 : 0.45;
+  loader.setResourceProgress(0.45);
 
-  // Three-point aerospace studio rig
-  const keyLight = new THREE.DirectionalLight(0xf8fafc, activePalette.mode === "light" ? 1.8 : 2.1);
-  keyLight.position.set(-5, 8, 9);
+  // Calibrated daylight studio three-point lighting
+  const keyLight = new THREE.DirectionalLight(0xfffaf5, 2.0);
+  keyLight.position.set(-6, 9, 10);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(activePalette.dataHex, 1.15);
-  rimLight.position.set(6, 4, -6);
+  const rimLight = new THREE.DirectionalLight(0xffc6b8, 1.15);
+  rimLight.position.set(7, 4, -7);
   scene.add(rimLight);
 
-  const fillLight = new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.55);
+  const fillLight = new THREE.HemisphereLight(0xfff7f2, 0x2f4a72, 0.72);
   scene.add(fillLight);
 
-  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
-  camera.position.set(-6.8, 2.4, 9.8);
+  const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(-7.6, 2.5, 11.2);
 
-  const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.2);
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.5);
   const airplane = buildAirplane(clipPlane);
   scene.add(airplane.root);
 
@@ -293,32 +310,49 @@ function init3D(): void {
   const flow = buildTelemetryFlow(airplane.leftNacelleAnchor);
   flow.setColors(activePalette.dataHex, activePalette.driftHex);
   airplane.root.add(flow.root);
+  loader.setResourceProgress(0.85);
 
-  // Selective cutaway annotations (Architects Daughter ONLY for these 4 technical callouts)
+  // At most 3 crisp navy-on-ivory leader-line callouts (Fan, HPC, Turbines), never occluded
+  const SHOW_LABELS = ["lblFan", "lblHpc", "lblTurb"] as const;
+  const LABEL_OFFSETS: Record<string, [number, number]> = {
+    lblFan: [-95, -92],
+    lblHpc: [0, -125],
+    lblTurb: [105, -88],
+  };
   const labelsLayer = document.getElementById("labels-layer")!;
+  const leadersSvg = document.getElementById("leaders-svg")!;
   const labelEls: Record<string, HTMLDivElement> = {};
-  for (const key of Object.keys(turbofan.anchors)) {
+  const leaderLines: Record<string, SVGLineElement> = {};
+
+  for (const key of SHOW_LABELS) {
     const div = document.createElement("div");
     div.className = key === "lblHpc" ? "stage-label hpc" : "stage-label";
     div.dataset.i18n = key;
     div.textContent = TRANSLATIONS[currentLang][key] ?? key;
     labelsLayer.appendChild(div);
     labelEls[key] = div;
+
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("stroke", key === "lblHpc" ? "#E3515B" : "#2F4A72");
+    line.setAttribute("stroke-width", "1.4");
+    line.setAttribute("opacity", "0");
+    leadersSvg.appendChild(line);
+    leaderLines[key] = line;
   }
 
-  // Smooth CatmullRom camera path — NEVER clips inside nacelle (min clearance >= 1.75 units!)
+  // Smooth spline camera path: hero airliner -> continuous zoom into left underwing turbofan cutaway
   const A = airplane.leftNacelleAnchor;
   const camCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(-6.8, 2.4, 9.8),                   // Scene 0: hero airliner
-      new THREE.Vector3(4.2, 3.0, 9.2),                    // Scene 1: orbit airliner
-      new THREE.Vector3(A.x - 0.35, A.y + 0.55, A.z + 2.8),// Scene 2: nacelle cutaway
-      new THREE.Vector3(A.x - 0.05, A.y + 0.28, A.z + 1.85),// Scene 3: HPC close-up (outside cowl!)
-      new THREE.Vector3(A.x + 0.35, A.y + 0.5, A.z + 2.45),// Scene 4: 14 sensors
-      new THREE.Vector3(A.x + 0.25, A.y + 0.95, A.z + 3.25),// Scene 5: 6 pipeline stations
-      new THREE.Vector3(A.x - 0.55, A.y + 0.52, A.z + 2.65),// Scene 6: windowing & models
-      new THREE.Vector3(A.x + 0.15, A.y + 0.42, A.z + 2.35),// Scene 7: drift distortion
-      new THREE.Vector3(A.x - 0.08, A.y + 0.32, A.z + 1.95),// Scene 8: live HPC telemetry
+      new THREE.Vector3(-7.6, 2.5, 11.2),                     // Scene 0: A320 hero 3/4 view
+      new THREE.Vector3(-4.2, 2.8, 10.4),                     // Scene 1: forward orbit
+      new THREE.Vector3(A.x - 0.35, A.y + 0.55, A.z + 2.85),  // Scene 2: nacelle cutaway
+      new THREE.Vector3(A.x - 0.05, A.y + 0.28, A.z + 1.95),  // Scene 3: HPC close-up
+      new THREE.Vector3(A.x + 0.32, A.y + 0.48, A.z + 2.55),  // Scene 4: 14 sensors
+      new THREE.Vector3(A.x + 0.25, A.y + 0.9, A.z + 3.35),   // Scene 5: pipeline flow
+      new THREE.Vector3(A.x - 0.45, A.y + 0.55, A.z + 2.85),  // Scene 6: models
+      new THREE.Vector3(A.x + 0.15, A.y + 0.45, A.z + 2.45),  // Scene 7: drift
+      new THREE.Vector3(A.x - 0.08, A.y + 0.36, A.z + 2.25),  // Scene 8: live HPC
     ],
     false,
     "centripetal"
@@ -326,15 +360,15 @@ function init3D(): void {
 
   const lookCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(0.0, 0.0, 0.0),
-      new THREE.Vector3(0.0, 0.0, 0.0),
+      new THREE.Vector3(-1.4, -0.1, 0.0),
+      new THREE.Vector3(0.2, -0.2, 0.0),
       new THREE.Vector3(A.x, A.y, A.z),
       new THREE.Vector3(A.x - 0.06, A.y, A.z),
       new THREE.Vector3(A.x + 0.05, A.y, A.z),
-      new THREE.Vector3(A.x + 0.05, A.y + 0.32, A.z + 0.08),
-      new THREE.Vector3(A.x, A.y + 0.05, A.z),
+      new THREE.Vector3(A.x + 0.05, A.y + 0.3, A.z),
+      new THREE.Vector3(A.x, A.y + 0.1, A.z),
       new THREE.Vector3(A.x, A.y + 0.08, A.z),
-      new THREE.Vector3(A.x - 0.06, A.y, A.z),
+      new THREE.Vector3(A.x - 0.06, A.y - 0.18, A.z),
     ],
     false,
     "centripetal"
@@ -357,7 +391,7 @@ function init3D(): void {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let lenis: Lenis | null = null;
   if (!reduced) {
-    lenis = new Lenis({ duration: 1.05, smoothWheel: true });
+    lenis = new Lenis({ duration: 1.0, smoothWheel: true });
     lenis.on("scroll", ScrollTrigger.update);
   }
 
@@ -366,8 +400,7 @@ function init3D(): void {
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Push 3D subject right of the left-aligned editorial panel on desktop (scroll-built-3d-story rule)
-    if (w >= 900) {
+    if (w >= 960) {
       camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
     } else {
       camera.clearViewOffset();
@@ -383,6 +416,7 @@ function init3D(): void {
   const camPos = new THREE.Vector3();
   const lookAtPos = new THREE.Vector3();
   const clock = new THREE.Clock();
+  let firstFrameDone = false;
 
   function tick(now: number): void {
     requestAnimationFrame(tick);
@@ -393,71 +427,78 @@ function init3D(): void {
     smoothProgress = reduced ? targetProgress : THREE.MathUtils.damp(smoothProgress, targetProgress, 7, dt);
     const p = smoothProgress;
 
-    // Scene lighting & background shift (hero -> cutaway)
-    const cutAmt = seg(p, 0.16, 0.28);
-    bgLive.copy(bgHero).lerp(bgCutaway, cutAmt);
-    if (scene.fog instanceof THREE.FogExp2) scene.fog.color.copy(bgLive);
-
-    // Subtle hero banking only in Scene 0-1
+    const cutAmt = seg(p, 0.13, 0.22);
     const bankAmt = 1.0 - seg(p, 0.12, 0.24);
-    airplane.root.rotation.z = bankAmt * (0.06 + (reduced ? 0 : Math.sin(t * 0.5) * 0.02));
+    airplane.root.rotation.z = bankAmt * (0.05 + (reduced ? 0 : Math.sin(t * 0.5) * 0.018));
 
-    // Smooth nacelle cutaway transition (Z slices cleanly past nacelle midline)
-    clipPlane.constant = THREE.MathUtils.lerp(4.2, A.z - 0.04, cutAmt);
-    (airplane.leftCowlWire.material as THREE.LineBasicMaterial).opacity = cutAmt * 0.22;
+    clipPlane.constant = THREE.MathUtils.lerp(4.5, A.z - 0.04, cutAmt);
+    (airplane.leftCowlWire.material as THREE.LineBasicMaterial).opacity = cutAmt * 0.24;
 
-    // Rotor spin
-    const spinSpeed = reduced ? 0.6 : 3.8;
+    const spinSpeed = reduced ? 0.5 : 3.6;
     for (const g of turbofan.spinningGroups) g.rotation.x = t * spinSpeed;
 
-    // HPC highlight in Scene 3 and Scene 8
     const hpcFocus = Math.max(
       seg(p, 0.28, 0.38) * (1.0 - seg(p, 0.47, 0.55)),
       seg(p, 0.86, 0.94)
     );
     turbofan.setFocusHpc(hpcFocus);
 
-    // Sensor / Pipeline / Drift particle flows ONLY in Scenes 4-7
     const sensorAmt = seg(p, 0.45, 0.52) * (1.0 - seg(p, 0.62, 0.68));
     const pipeAmt = seg(p, 0.58, 0.64) * (1.0 - seg(p, 0.78, 0.84));
     const driftAmt = seg(p, 0.76, 0.82) * (1.0 - seg(p, 0.90, 0.94));
     flow.update(t, sensorAmt, pipeAmt, driftAmt);
 
-    // Evaluate smooth spline camera
     camCurve.getPointAt(clamp01(p), camPos);
     lookCurve.getPointAt(clamp01(p), lookAtPos);
     camera.position.copy(camPos);
     camera.lookAt(lookAtPos);
     renderer.render(scene, camera);
 
-    // Project 3D cutaway labels only in Scenes 2-3
-    const labelsOp = seg(p, 0.20, 0.26) * (1.0 - seg(p, 0.44, 0.50));
-    for (const [k, obj] of Object.entries(turbofan.anchors)) {
-      const el = labelEls[k];
-      if (!el) continue;
+    if (!firstFrameDone) {
+      firstFrameDone = true;
+      loader.markSceneReady();
+    }
+
+    // Crisp leader-line labels ONLY in Scenes 2-3, offset outside geometry
+    const labelsOp = seg(p, 0.21, 0.25) * (1.0 - seg(p, 0.37, 0.41));
+    for (const key of SHOW_LABELS) {
+      const obj = turbofan.anchors[key];
+      const el = labelEls[key];
+      const line = leaderLines[key];
+      if (!obj || !el || !line) continue;
       if (labelsOp < 0.05) {
         el.style.opacity = "0";
+        line.setAttribute("opacity", "0");
         continue;
       }
       obj.getWorldPosition(proj);
       proj.project(camera);
-      const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
-      el.style.left = `${sx.toFixed(1)}px`;
-      el.style.top = `${sy.toFixed(1)}px`;
+      const ax = (proj.x * 0.5 + 0.5) * window.innerWidth;
+      const ay = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+      const [ox, oy] = LABEL_OFFSETS[key] ?? [0, -90];
+      const lx = Math.max(90, Math.min(window.innerWidth - 90, ax + ox));
+      const ly = Math.max(76, Math.min(window.innerHeight - 60, ay + oy));
+      el.style.left = `${lx.toFixed(1)}px`;
+      el.style.top = `${ly.toFixed(1)}px`;
       el.style.opacity = String(labelsOp);
+      line.setAttribute("x1", ax.toFixed(1));
+      line.setAttribute("y1", ay.toFixed(1));
+      line.setAttribute("x2", lx.toFixed(1));
+      line.setAttribute("y2", (ly + 12).toFixed(1));
+      line.setAttribute("opacity", (labelsOp * 0.85).toFixed(2));
     }
   }
   requestAnimationFrame(tick);
 }
 
 applyLanguage(currentLang);
+renderAllDiagrams();
 document.getElementById("lang-toggle")?.addEventListener("click", () => {
   currentLang = currentLang === "fr" ? "en" : "fr";
   const btn = document.getElementById("lang-toggle");
   if (btn) btn.textContent = currentLang === "fr" ? "EN" : "FR";
   applyLanguage(currentLang);
-  renderDriftCard();
+  renderAllDiagrams();
   updateHpcFromSelection();
 });
 

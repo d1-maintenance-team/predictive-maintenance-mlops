@@ -1,0 +1,19 @@
+{
+  "name": "ARGUS-X \u2014 See Everything. Anticipate Failure.",
+  "short_name": "ARGUS-X",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-32x32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    }
+  ],
+  "theme_color": "#2F4A72",
+  "background_color": "#FFF7F2",
+  "display": "standalone"
+}

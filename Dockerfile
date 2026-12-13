@@ -1,5 +1,6 @@
 FROM node:20-alpine AS frontend-builder
 WORKDIR /frontend
+COPY config/brand.json /config/brand.json
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend ./
@@ -15,6 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
+COPY config ./config
 COPY ml ./ml
 COPY api ./api
 COPY streaming ./streaming

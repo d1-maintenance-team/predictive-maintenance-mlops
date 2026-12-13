@@ -56,7 +56,7 @@ def main() -> int:
 
         # Remove previous CycleLeft scoped tokens to keep idempotent
         for existing in auth_api.find_authorizations():
-            if existing.description in ("cycleleft-read-only", "cycleleft-write-only"):
+            if existing.description in ("argus-x-read-only", "argus-x-write-only"):
                 auth_api.delete_authorization(existing)
 
         read_perm = Permission(
@@ -70,10 +70,10 @@ def main() -> int:
         )
 
         ro = auth_api.create_authorization(
-            authorization=Authorization(org_id=org.id, permissions=[read_perm], description="cycleleft-read-only")
+            authorization=Authorization(org_id=org.id, permissions=[read_perm], description="argus-x-read-only")
         )
         wo = auth_api.create_authorization(
-            authorization=Authorization(org_id=org.id, permissions=[write_perm], description="cycleleft-write-only")
+            authorization=Authorization(org_id=org.id, permissions=[write_perm], description="argus-x-write-only")
         )
 
     _upsert_env({"INFLUX_READ_TOKEN": ro.token, "INFLUX_WRITE_TOKEN": wo.token})

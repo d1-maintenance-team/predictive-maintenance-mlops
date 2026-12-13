@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from api.brand import PROJECT_NAME, PROJECT_SLOGAN
 from api.maintenance import build_maintenance_plan, recommend_action
 from ml.common.labels import USEFUL_SENSORS
 from ml.lstm.predict import LSTMInferenceBundle
@@ -54,8 +55,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="CycleLeft — Turbofan RUL Prediction API",
-    description="Real-time Remaining Useful Life (RUL) prediction for NASA C-MAPSS FD001.",
+    title=f"{PROJECT_NAME} — Turbofan RUL Prediction API",
+    description=f"{PROJECT_SLOGAN} — Real-time Remaining Useful Life (RUL) prediction for NASA C-MAPSS FD001.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -652,8 +653,7 @@ def get_model_card() -> dict:
             models = raw.get("metrics", raw.get("models", {}))
             for key, label, cls in [
                 ("xgboost", "XGBoost (5-fold)", ""),
-                ("lstm_v7", "LSTM v7 (GPU)", "amber"),
-                ("lstm_v6", "LSTM v6 (archive)", "amber"),
+                ("lstm_v7", "LSTM v7 (GPU)", "attention"),
                 ("published_li_2018", "Li et al. 2018 (CNN)", "ref"),
                 ("published_zheng_2017", "Zheng et al. 2017 (LSTM)", "ref"),
             ]:

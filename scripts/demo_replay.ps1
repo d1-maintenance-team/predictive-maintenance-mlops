@@ -18,7 +18,7 @@ $env:no_proxy = "localhost,127.0.0.1"
 # Healthy (>50): 1 (RUL=112), 25 (RUL=145), 50 (RUL=79)
 $Engines = "1,18,25,31,32,34,50,58,68,81"
 
-Write-Host "[CycleLeft Demo] Replaying 10 $Dataset engines ($Engines) at rate=$Rate msg/s with moderate fault injection..."
+Write-Host "[ARGUS-X Demo] Replaying 10 $Dataset engines ($Engines) at rate=$Rate msg/s with moderate fault injection..."
 & .\.venv\Scripts\python.exe -m simulator.replay_mqtt `
     --dataset $Dataset `
     --engines $Engines `

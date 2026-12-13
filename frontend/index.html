@@ -1,33 +1,96 @@
 <!doctype html>
-<html lang="fr" data-type="product" data-theme="dark">
+<html lang="fr" data-type="product" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="page-type" content="product" />
-    <meta name="site-kind" content="tech" />
-    <title>CycleLeft — Prédiction RUL temps réel (FD001)</title>
+    <meta name="theme-color" content="#2F4A72" />
+    <title>ARGUS-X — See Everything. Anticipate Failure.</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
   </head>
   <body>
+    <!-- ARGUS-X Real-Progress Loader (§14.2) -->
+    <div class="loader" id="loader" role="status" aria-live="polite" aria-label="Chargement d'ARGUS-X">
+      <div class="lid lid--top"></div>
+      <div class="lid lid--bot"></div>
+
+      <div class="meta" aria-hidden="true">
+        <p class="tl">NASA C-MAPSS · FD001</p>
+        <p class="tr">100 moteurs · 14 capteurs<br />défaillance : HPC</p>
+        <ul class="legend">
+          <li><i style="background: var(--attention)"></i>vie restante (RUL)</li>
+          <li><i style="background: var(--text)"></i>flux capteurs</li>
+        </ul>
+      </div>
+
+      <div class="stage">
+        <svg class="mark" viewBox="0 0 240 240" aria-hidden="true">
+          <defs>
+            <clipPath id="loader-base"><rect x="0" y="0" width="240" height="212" /></clipPath>
+            <path id="loader-blade" d="M0 -8 C7 -13 9 -21 5 -27 L0 -27 C2 -20 0 -13 -5 -8 Z" />
+          </defs>
+          <g class="brackets" fill="none" stroke="#2F4A72" stroke-width="3" stroke-linecap="square">
+            <path d="M10 34 V10 H34" /><path d="M206 10 H230 V34" /><path d="M230 206 V230 H206" /><path d="M34 230 H10 V206" />
+          </g>
+          <path class="a-leg" d="M32 214 L120 36 L208 214" fill="none" stroke="#2F4A72" stroke-width="30"
+                stroke-linejoin="miter" clip-path="url(#loader-base)" />
+          <path class="path" d="M14 198 C80 204 168 176 226 116" fill="none" stroke="#E3515B" stroke-width="3.5" stroke-linecap="round" />
+          <circle class="path-dot" cx="226" cy="116" r="4.5" fill="#E3515B" />
+          <g class="eye" id="eye">
+            <path d="M38 150 Q120 78 202 150 Q120 222 38 150 Z" fill="#FFF7F2" stroke="#2F4A72" stroke-width="6" stroke-linejoin="round" />
+            <circle cx="120" cy="150" r="32" fill="none" stroke="#FFC6B8" stroke-width="3" />
+            <circle id="arc" cx="120" cy="150" r="32" fill="none" stroke="#E3515B" stroke-width="3" stroke-linecap="round"
+                    stroke-dasharray="0 201" transform="rotate(-90 120 150)" />
+            <circle cx="120" cy="150" r="27" fill="#FFE3D6" />
+            <g class="fan" id="fan"><g transform="translate(120 150)" fill="#2F4A72">
+              <use href="#loader-blade" /><use href="#loader-blade" transform="rotate(30)" /><use href="#loader-blade" transform="rotate(60)" />
+              <use href="#loader-blade" transform="rotate(90)" /><use href="#loader-blade" transform="rotate(120)" /><use href="#loader-blade" transform="rotate(150)" />
+              <use href="#loader-blade" transform="rotate(180)" /><use href="#loader-blade" transform="rotate(210)" /><use href="#loader-blade" transform="rotate(240)" />
+              <use href="#loader-blade" transform="rotate(270)" /><use href="#loader-blade" transform="rotate(300)" /><use href="#loader-blade" transform="rotate(330)" />
+            </g></g>
+            <g class="pupil" id="pupil">
+              <circle cx="120" cy="150" r="8.5" fill="#E3515B" /><circle cx="117" cy="147" r="2.6" fill="#FFF7F2" />
+            </g>
+          </g>
+        </svg>
+
+        <div class="word" aria-label="ARGUS-X">
+          <span style="animation-delay:0.55s">A</span><span style="animation-delay:0.61s">R</span><span style="animation-delay:0.67s">G</span><span style="animation-delay:0.73s">U</span><span style="animation-delay:0.79s">S</span><span class="dash" style="animation-delay:0.85s">-</span><span class="x" style="animation-delay:0.95s">X</span>
+        </div>
+        <p class="loader-slogan">See Everything. Anticipate Failure.</p>
+        <div class="meter"><span id="bar"></span></div>
+        <p class="loader-status"><span id="label">Initialisation du jumeau numérique</span> — <span id="pct">0</span>&nbsp;%</p>
+      </div>
+
+      <button class="skip" id="skip" type="button">Entrer ↵</button>
+    </div>
+
+    <!-- Full-viewport 3D Canvas -->
     <canvas id="scene-canvas" aria-hidden="true"></canvas>
     <div id="webgl-fallback" class="webgl-fallback hidden" role="status">
-      <div class="fallback-panel">
-        <h2 data-i18n="fallbackTitle">CycleLeft — Vue statique</h2>
+      <div class="fallback-box">
+        <h2 data-i18n="fallbackTitle">ARGUS-X — Vue statique</h2>
         <p data-i18n="fallbackDesc">WebGL n'est pas disponible sur ce navigateur. Les données temps réel et le récit restent accessibles ci-dessous.</p>
       </div>
     </div>
+
+    <!-- Selective SVG Leader-Line Cutaway Annotations (max 3 labels) -->
+    <svg id="leaders-svg" aria-hidden="true"></svg>
     <div id="labels-layer" aria-hidden="true"></div>
 
+    <!-- Minimal Single-Row Navigation -->
     <header class="topbar">
       <a class="brand" href="#scene-0">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-name">CycleLeft</span>
+        <img src="/brand/argus-x-mark.svg" alt="" width="28" height="28" class="brand-logo" />
+        <span class="brand-name" id="brand-name-nav">ARGUS-X</span>
       </a>
       <div class="topbar-right">
-        <span id="api-status-pill" class="status-dot-label">...</span>
         <button id="lang-toggle" class="lang-btn" type="button" aria-label="Changer de langue">EN</button>
-        <a id="nav-grafana" class="nav-cta" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
-          <span>Grafana</span>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10"/></svg>
+        <a id="nav-grafana" class="nav-link" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
+          <span data-i18n="navDashboard">Tableau de bord</span>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10" /></svg>
         </a>
       </div>
     </header>
@@ -35,89 +98,97 @@
     <div class="progress-rail" aria-hidden="true"><div id="progress-fill"></div></div>
 
     <main id="story">
-      <section class="scene scene-hero" id="scene-0" data-scene="0">
-        <div class="panel panel-hero">
-          <h1>CycleLeft</h1>
-          <p class="lead" data-i18n="s0Tagline">Combien de cycles reste-t-il à ce moteur ?</p>
-          <p class="sub" data-i18n="s0Sub">Prédiction RUL temps réel pour turboréacteurs — NASA C-MAPSS FD001.</p>
-          <div class="scroll-cue">
+      <!-- Scene 0: Editorial Hero directly on sky gradient (NO box/card) -->
+      <section class="scene scene-0" id="scene-0" data-scene="0">
+        <div class="editorial-hero">
+          <p class="eyebrow"><span id="brand-hero-tag">ARGUS-X</span> · <span id="brand-hero-slogan">See Everything. Anticipate Failure.</span></p>
+          <h1 data-i18n="s0Tagline">Combien de cycles reste-t-il à ce moteur ?</h1>
+          <p class="hero-sub" data-i18n="s0Sub">Prédiction de durée de vie utile (RUL) en temps réel pour turboréacteurs — NASA C-MAPSS FD001.</p>
+          <a class="scroll-cue" href="#scene-1">
             <span data-i18n="scrollCue">Défiler pour explorer</span>
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
-          </div>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4" /></svg>
+          </a>
         </div>
       </section>
 
-      <section class="scene" id="scene-1" data-scene="1">
-        <div class="panel">
+      <!-- Scene 1: Right-aligned editorial pull-quote with vertical burgundy rule -->
+      <section class="scene scene-1" id="scene-1" data-scene="1">
+        <blockquote class="pull-quote">
           <h2 data-i18n="s1Title">L'usure à chaque vol</h2>
-          <p data-i18n="s1Line1">Un réacteur s'use un peu plus à chaque cycle.</p>
-          <p class="muted" data-i18n="s1Line2">Réparer trop tard : panne. Trop tôt : coût inutile.</p>
-        </div>
+          <p data-i18n="s1Line1">Un turboréacteur s'use un peu plus à chaque cycle de décollage et d'atterrissage.</p>
+          <p class="muted" data-i18n="s1Line2">Réparer trop tard mène à la panne ; trop tôt immobilise inutilement l'appareil.</p>
+        </blockquote>
       </section>
 
-      <section class="scene" id="scene-2" data-scene="2">
-        <div class="panel">
+      <!-- Scene 2: Bottom-left cutaway caption strip (no box) -->
+      <section class="scene scene-2" id="scene-2" data-scene="2">
+        <div class="cutaway-caption">
+          <span class="scene-index">02 · COUPE AXIALE</span>
           <h2 data-i18n="s2Title">Au cœur du turboréacteur</h2>
-          <p data-i18n="s2Desc">Soufflante, compresseurs BP/HP, chambre de combustion, turbines HP/BP et tuyère.</p>
+          <p data-i18n="s2Desc">L'air traverse la soufflante, les compresseurs basse et haute pression, la chambre de combustion, les turbines puis la tuyère.</p>
         </div>
       </section>
 
-      <section class="scene" id="scene-3" data-scene="3">
-        <div class="panel panel-wide">
+      <!-- Scene 3: Left-aligned specification ledger (hairline rules, no rounded card) -->
+      <section class="scene scene-3" id="scene-3" data-scene="3">
+        <div class="spec-sheet">
+          <span class="scene-index accent">03 · ZONE CRITIQUE</span>
           <h2 class="accent-heading" data-i18n="s3Title">Compresseur Haute Pression</h2>
           <dl class="ledger">
             <div class="ledger-row"><dt data-i18n="s3k1">Jeu de données</dt><dd>NASA C-MAPSS FD001</dd></div>
-            <div class="ledger-row"><dt data-i18n="s3k2">Défaillance</dt><dd data-i18n="s3v2">Dégradation du HPC</dd></div>
-            <div class="ledger-row"><dt data-i18n="s3k3">Conditions</dt><dd data-i18n="s3v3">Un seul régime de vol</dd></div>
-            <div class="ledger-row"><dt data-i18n="s3k4">Objectif</dt><dd data-i18n="s3v4">Prédire la RUL avant la panne</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k2">Mode de défaillance</dt><dd data-i18n="s3v2">Dégradation du HPC</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k3">Régime de vol</dt><dd data-i18n="s3v3">Un seul régime (niveau mer)</dd></div>
+            <div class="ledger-row"><dt data-i18n="s3k4">Objectif</dt><dd data-i18n="s3v4">Estimer la RUL avant le seuil critique</dd></div>
           </dl>
         </div>
       </section>
 
-      <section class="scene" id="scene-4" data-scene="4">
-        <div class="panel">
-          <h2 data-i18n="s4Title">21 capteurs, 14 utiles</h2>
-          <p data-i18n="s4Desc">L'usure se lit dans la hausse progressive des températures et la dérive des pressions.</p>
+      <!-- Scene 4: Monumental typographic 14 / 21 figure -->
+      <section class="scene scene-4" id="scene-4" data-scene="4">
+        <div class="sensor-spread">
+          <div class="big-stat" aria-label="14 sur 21">14<span class="big-stat-denom">/21</span></div>
+          <div class="sensor-copy">
+            <h2 data-i18n="s4Title">Capteurs informatifs retenus</h2>
+            <p data-i18n="s4Desc">Sept capteurs restent constants sur FD001 ; les quatorze autres révèlent la hausse des températures et la dérive des pressions.</p>
+          </div>
         </div>
       </section>
 
-      <section class="scene" id="scene-5" data-scene="5">
-        <div class="panel panel-wide">
-          <h2 data-i18n="s5Title">Pipeline temps réel local</h2>
-          <ol class="pipe-steps">
-            <li>Replay</li>
-            <li>MQTT TLS</li>
-            <li>Node-RED</li>
-            <li>Kafka KRaft</li>
-            <li>FastAPI</li>
-            <li>InfluxDB</li>
-            <li>Grafana</li>
-          </ol>
-          <p class="muted" data-i18n="s5Desc">Les messages tardifs ou dans le désordre sont réordonnés par cycle physique.</p>
+      <!-- Scene 5: Real Animated Pipeline Architecture SVG Diagram (§13.5.1) -->
+      <section class="scene scene-5" id="scene-5" data-scene="5">
+        <div class="diagram-band">
+          <h2 data-i18n="s5Title">Architecture temps réel locale</h2>
+          <div id="pipeline-diagram" class="diagram-slot"></div>
+          <p class="diagram-note" data-i18n="s5Desc">Les cycles arrivés en retard ou dans le désordre sont réordonnés par cycle physique avant prédiction.</p>
         </div>
       </section>
 
-      <section class="scene" id="scene-6" data-scene="6">
-        <div class="panel panel-wide">
-          <h2 data-i18n="s6Title">Fenêtrage et comparaison des modèles</h2>
-          <p data-i18n="s6Desc">Chaque prédiction lit une fenêtre de cycles récents, normalisée par régime. Deux modèles comparés : XGBoost vs LSTM.</p>
-          <div id="model-bars" class="bars"></div>
-          <p id="model-meta" class="micro muted"></p>
+      <!-- Scene 6: Real Model Comparison SVG Chart (XGBoost, LSTM v7 GPU, Li, Zheng — NO v6) -->
+      <section class="scene scene-6" id="scene-6" data-scene="6">
+        <div class="diagram-band">
+          <h2 data-i18n="s6Title">Comparaison des modèles (test FD001)</h2>
+          <div id="model-chart" class="diagram-slot"></div>
+          <p id="model-meta" class="diagram-note" data-i18n="s6Desc">XGBoost (5-fold, 10,79 cycles RMSE) devance LSTM v7 (GPU) et les références publiées sur les 100 moteurs de test.</p>
         </div>
       </section>
 
-      <section class="scene" id="scene-7" data-scene="7">
-        <div class="panel">
-          <h2 data-i18n="s7Title">Dérive et réentraînement</h2>
-          <p data-i18n="s7Desc">Dérive capteurs, détection Evidently, réentraînement et promotion uniquement si meilleur.</p>
-          <dl id="drift-card" class="ledger"></dl>
+      <!-- Scene 7: Real Drift -> Retraining SVG Diagram hydrated from /api/drift -->
+      <section class="scene scene-7" id="scene-7" data-scene="7">
+        <div class="diagram-band">
+          <h2 data-i18n="s7Title">Détection de dérive et porte de promotion</h2>
+          <div id="drift-diagram" class="diagram-slot"></div>
+          <p class="diagram-note" data-i18n="s7Desc">Evidently compare les 14 capteurs en continu ; un candidat réentraîné n'est promu que s'il bat le champion en validation.</p>
         </div>
       </section>
 
-      <section class="scene scene-live" id="scene-8" data-scene="8">
-        <div class="panel panel-live">
+      <!-- Scene 8: Live Engine Telemetry Band with RUL Curve + 20/50 Bands -->
+      <section class="scene scene-8" id="scene-8" data-scene="8">
+        <div class="live-sheet">
           <div class="live-head">
-            <h2 data-i18n="s8Title">État du moteur sélectionné</h2>
+            <div>
+              <span class="scene-index" id="api-status-inline">FLOTTE EN DIRECT</span>
+              <h2 data-i18n="s8Title">État du moteur sélectionné</h2>
+            </div>
             <div class="engine-picker">
               <label for="engine-select" data-i18n="engineLabel">Moteur</label>
               <select id="engine-select"></select>
@@ -132,8 +203,8 @@
               <div id="live-action" class="micro muted"></div>
             </div>
             <div class="spark-block">
-              <div class="micro muted" data-i18n="sparkTitle">RUL prédite selon le cycle</div>
-              <svg id="sparkline" viewBox="0 0 360 120" preserveAspectRatio="none"></svg>
+              <div class="micro muted" data-i18n="sparkTitle">Courbe RUL prédite avec bandes 20 / 50 cycles</div>
+              <svg id="sparkline" viewBox="0 0 420 140" preserveAspectRatio="xMidYMid meet"></svg>
             </div>
           </div>
 
@@ -144,13 +215,13 @@
             </div>
             <a id="grafana-link" class="cta-btn" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
               <span data-i18n="openGrafana">Ouvrir le tableau de bord Grafana</span>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10"/></svg>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10" /></svg>
             </a>
           </div>
 
           <footer class="footer">
-            <div>Jihan Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027</div>
-            <div class="micro muted" data-i18n="disclaimer">Moteur schématique, non à l'échelle. Données : NASA C-MAPSS (simulées).</div>
+            <div>ARGUS-X · Jihan Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027</div>
+            <div class="micro muted" data-i18n="disclaimer">Avion et moteur schématiques. Données : NASA C-MAPSS FD001 (simulées).</div>
           </footer>
         </div>
       </section>

@@ -1,16 +1,27 @@
-# CycleLeft — Real-Time Turbofan RUL Prediction (NASA C-MAPSS FD001)
+<p align="center">
+  <img src="frontend/public/brand/argus-x-logo.svg" alt="ARGUS-X — See Everything. Anticipate Failure." width="520" />
+</p>
 
-*How many cycles does this engine have left?* Local MQTT (TLS + ACL), Node-RED, Kafka KRaft, FastAPI, InfluxDB 2, Grafana, Evidently, MLflow, and a Three.js 3D scroll-story frontend — all in one `docker-compose.yml`.
+# ARGUS-X — Real-Time Turbofan RUL Prediction (NASA C-MAPSS FD001)
+
+*See Everything. Anticipate Failure.* Local MQTT (TLS + ACL), Node-RED, Kafka KRaft, FastAPI, InfluxDB 2, Grafana, Evidently, MLflow, and a Three.js 3D scroll-story frontend — all in one `docker-compose.yml`.
 
 ## Quick Start (One Command)
 
 1. Copy `.env.example` to `.env`, set credentials, and place the NASA C-MAPSS FD001 files in `data/`.
-2. Run `.\scripts\demo.ps1` (generates local Mosquitto TLS certs if missing, starts all 9 Compose services, replays 10 test engines including critical engines, verifies alerts, and runs a simulated drift replay).
+2. Run `.\scripts\demo.ps1` (generates local Mosquitto TLS certs if missing, starts all 9 Compose services, replays test engines with live `true_rul` / `sq_error` monitoring, verifies alerts, and runs a simulated drift replay).
 3. Open:
-   - **CycleLeft 3D Frontend**: http://localhost:8000/ (legacy 2D cutaway at `/legacy`)
+   - **ARGUS-X 3D Frontend**: http://localhost:8000/ (legacy 2D cutaway at `/legacy`)
    - **Grafana Fleet Health**: http://localhost:3000/d/fleet-health
+   - **Grafana Critical Engines**: http://localhost:3000/d/critical-engines
    - **MLflow Model Registry**: http://127.0.0.1:5000/
    - **Node-RED Edge Gateway**: http://localhost:1881/
+
+## Où voir les alertes ?
+
+1. Le panneau **Alertes actives** en haut du tableau de bord Grafana *Santé de la flotte* (`http://localhost:3000/d/fleet-health`).
+2. **Grafana › Alerting › Alert rules** (`http://localhost:3000/alerting/list`).
+3. Le webhook FastAPI `GET /alerts`, affiché en direct dans la scène 8 du frontend ARGUS-X.
 
 Publish sample telemetry with `python -m simulator.replay_mqtt --engines 31 --rate 1 --limit 60`. The Grafana dashboard uses the last 30 minutes and refreshes every five seconds. For MQTT-to-Kafka routing, Node-RED subscribes to `turbofan/raw/+`, enforces per-sensor training bounds, and POSTs valid JSON to FastAPI's `/telemetry/publish` endpoint rather than running a separate bridge service. FastAPI then produces each event to Kafka topic `turbofan-telemetry` keyed by `engine_id`, and the rolling consumer records RUL and sensor data in InfluxDB.
 

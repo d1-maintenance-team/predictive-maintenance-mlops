@@ -1,4 +1,4 @@
-# One-command CycleLeft demo (F10): checks env/certs, starts stack, runs normal + drift replays, prints URLs.
+﻿# One-command ARGUS-X demo (F10): checks env/certs, starts stack, runs normal + drift replays, prints URLs.
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
@@ -13,7 +13,7 @@ if (-not (Test-Path "infrastructure/mosquitto/certs/ca.crt")) {
     bash infrastructure/mosquitto/make_certs.sh
 }
 
-Write-Host "[demo] Starting 9-service CycleLeft stack..."
+Write-Host "[demo] Starting 9-service ARGUS-X stack..."
 docker compose up -d --build --wait
 
 Write-Host "[demo] Running 10-engine demo replay (includes critical engines 31, 34, 68, 81)..."
@@ -26,8 +26,8 @@ Write-Host "[demo] Running simulated drift replay (+2.5 sigma on 5 sensors)..."
 .\.venv\Scripts\python.exe -m simulator.replay_mqtt --dataset test --engines 1 18 25 31 50 --rate 40 --drift --limit 350 --seed 42
 
 Write-Host ""
-Write-Host "=== CycleLeft Demo URLs ==="
-Write-Host "  CycleLeft 3D Frontend : http://localhost:8000/"
+Write-Host "=== ARGUS-X Demo URLs ==="
+Write-Host "  ARGUS-X 3D Frontend : http://localhost:8000/"
 Write-Host "  Grafana Fleet Health  : http://localhost:3000/d/fleet-health"
 Write-Host "  MLflow Model Registry : http://localhost:5000/"
 Write-Host "  Node-RED Edge Gateway : http://localhost:1881/"

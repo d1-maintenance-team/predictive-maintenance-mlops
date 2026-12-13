@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $env:NO_PROXY = "localhost,127.0.0.1"
 $env:no_proxy = "localhost,127.0.0.1"
 
-Write-Host "[CycleLeft ReplayAll] Replaying all 100 $Dataset engines at rate=$Rate msg/s through MQTT TLS..."
+Write-Host "[ARGUS-X ReplayAll] Replaying all 100 $Dataset engines at rate=$Rate msg/s through MQTT TLS..."
 $argsList = @(
     "-m", "simulator.replay_mqtt",
     "--dataset", $Dataset,

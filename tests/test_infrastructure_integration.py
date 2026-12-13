@@ -384,7 +384,7 @@ def test_03_influxdb_and_e2e_consumer_pipeline(_itest_bucket: str) -> None:
 
 
 def test_04_grafana_datasource_and_dashboard_query() -> None:
-    """TEST 4: InfluxDB -> Grafana datasource -> provisioned CycleLeft dashboards, alerts webhook, & live Flux query."""
+    """TEST 4: InfluxDB -> Grafana datasource -> provisioned ARGUS-X dashboards, alerts webhook, & live Flux query."""
     _require_stack()
     sess = _http_session()
     sess.auth = (GRAFANA_USER, GRAFANA_PASS)
