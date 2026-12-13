@@ -88,7 +88,8 @@ services:
     ports:
       - "${GRAFANA_PORT:-3000}:3000"
     environment:
-      GF_USERS_DEFAULT_THEME: light
+      GF_USERS_DEFAULT_THEME: dark
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/fleet-health.json
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
       INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
@@ -140,9 +141,16 @@ services:
       XGBOOST_MODEL_PATH: "${XGBOOST_MODEL_PATH:-/app/models/xgboost/final_ensemble}"
       KAFKA_BOOTSTRAP: kafka:29092
       KAFKA_TOPIC: "${KAFKA_TOPIC:-turbofan-telemetry}"
+      RUL_CRITICAL: "${RUL_CRITICAL:-20}"
+      RUL_WARNING: "${RUL_WARNING:-50}"
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: "${INFLUX_ORG:-predictive-maintenance}"
+      INFLUX_BUCKET: "${INFLUX_BUCKET:-engine-metrics}"
+      INFLUX_TOKEN: "${INFLUX_TOKEN:?Set INFLUX_TOKEN in .env}"
     volumes:
       - ./artifacts:/app/artifacts
       - ./models:/app/models:ro
+      - ./data:/app/data:ro
     depends_on:
       mlflow:
         condition: service_healthy

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import collections
+from datetime import datetime, timezone
 import json
 import math
 import os
 import threading
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -26,8 +28,8 @@ MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_champion@pro
 PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
 MODEL_BACKEND = os.getenv("MODEL_BACKEND", "auto").lower()
 XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/final_ensemble"))
-WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
-CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
+WARNING_THRESHOLD = float(os.getenv("RUL_WARNING", os.getenv("RUL_WARNING_THRESHOLD", "50.0")))
+CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL", os.getenv("RUL_CRITICAL_THRESHOLD", "20.0")))
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -54,6 +56,7 @@ def engine_view():
 _lock = threading.RLock()
 _bundle: LSTMInferenceBundle | None = None
 _kafka_producer = None
+_alerts: collections.deque[dict[str, Any]] = collections.deque(maxlen=50)
 _stats = {
     "predictions_total": 0,
     "warning_total": 0,
@@ -200,6 +203,13 @@ class TelemetryEnvelope(BaseModel):
     setting_3: float
     sensors: dict[str, float]
     event_ts: float
+    dataset: str = "test"
+
+
+class TrajectoryPredictRequest(BaseModel):
+    engine_id: int = Field(..., ge=1)
+    target_cycles: list[int] = Field(..., min_length=1)
+    window: list[CycleReading] = Field(..., min_length=1)
 
 
 @app.post("/telemetry/publish")
@@ -330,3 +340,126 @@ def reload_model() -> dict:
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Reload failed: {exc}") from exc
+
+
+@app.post("/predict/trajectory", response_model=list[PredictResponse])
+def predict_trajectory(req: TrajectoryPredictRequest) -> list[PredictResponse]:
+    """Batch-score multiple causal cycles of one engine in a single feature pass."""
+    t0 = time.perf_counter()
+    try:
+        bundle = get_bundle()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Model load failed: {exc}") from exc
+
+    rows = [r.model_dump() for r in req.window]
+    df = pd.DataFrame(rows).sort_values("cycle").reset_index(drop=True)
+    df["engine_id"] = req.engine_id
+
+    with _lock:
+        model_type = str(bundle.config.get("model_type", "lstm"))
+        model_version = str(bundle.config.get("model_version", model_type))
+        if hasattr(bundle, "predict_trajectory"):
+            pred_map = bundle.predict_trajectory(df, req.target_cycles)
+        else:
+            pred_map = {}
+            for cyc in req.target_cycles:
+                sub = df[df["cycle"] <= cyc]
+                if not sub.empty:
+                    pred_map[int(cyc)] = bundle.predict_from_dataframe(sub)
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    per_item_ms = round(elapsed_ms / max(1, len(pred_map)), 2)
+    responses: list[PredictResponse] = []
+    for cyc in req.target_cycles:
+        if int(cyc) not in pred_map:
+            continue
+        rul = float(pred_map[int(cyc)])
+        status, status_code = _classify_health(rul)
+        with _lock:
+            n = _stats["predictions_total"] + 1
+            _stats["avg_latency_ms"] = round((_stats["avg_latency_ms"] * (n - 1) + per_item_ms) / n, 2)
+            _stats["predictions_total"] = n
+            if status == "WARNING":
+                _stats["warning_total"] += 1
+            elif status == "CRITICAL":
+                _stats["critical_total"] += 1
+        responses.append(
+            PredictResponse(
+                engine_id=req.engine_id,
+                cycle=int(cyc),
+                predicted_rul=round(rul, 2),
+                status=status,
+                status_code=status_code,
+                latency_ms=per_item_ms,
+                model_type=model_type,
+                model_version=model_version,
+            )
+        )
+    return responses
+
+
+@app.post("/alerts")
+def receive_alert(payload: dict[str, Any]) -> dict:
+    """Receive Grafana webhook alert notifications (keeps last 50 in memory)."""
+    entry = {
+        "received_at": datetime.now(timezone.utc).isoformat(),
+        "status": payload.get("status", "firing"),
+        "title": payload.get("title", ""),
+        "alerts": payload.get("alerts", []),
+        "raw": payload,
+    }
+    with _lock:
+        _alerts.appendleft(entry)
+        total = len(_alerts)
+    return {"accepted": True, "stored": total}
+
+
+@app.get("/alerts")
+def list_alerts() -> dict:
+    """Return the most recent Grafana alerts (up to 50)."""
+    with _lock:
+        items = list(_alerts)
+    return {"count": len(items), "alerts": items}
+
+
+@app.get("/api/engines")
+def list_engines(dataset: Literal["test", "train"] = "test") -> dict:
+    """Return all FD001 engine IDs for the dataset with a `has_data` flag from InfluxDB."""
+    data_file = Path("data") / f"{dataset}_FD001.txt"
+    if data_file.exists():
+        all_ids = sorted({int(p[0]) for line in data_file.read_text(encoding="utf-8").splitlines() if (p := line.split()) and p[0].isdigit()})
+    else:
+        all_ids = list(range(1, 101))
+
+    present: set[int] = set()
+    token = os.getenv("INFLUX_TOKEN", "")
+    if token:
+        try:
+            from influxdb_client import InfluxDBClient
+
+            with InfluxDBClient(
+                url=os.getenv("INFLUX_URL", "http://localhost:8086"),
+                token=token,
+                org=os.getenv("INFLUX_ORG", "predictive-maintenance"),
+                timeout=5_000,
+            ) as client:
+                bucket = os.getenv("INFLUX_BUCKET", "engine-metrics")
+                flux = (
+                    f'from(bucket: "{bucket}") |> range(start: 0) '
+                    f'|> filter(fn: (r) => r._measurement == "engine_health" and r.dataset == "{dataset}" and r._field == "predicted_rul") '
+                    f'|> keep(columns: ["engine_id"]) |> distinct(column: "engine_id")'
+                )
+                for tbl in client.query_api().query(flux):
+                    for rec in tbl.records:
+                        val = str(rec.get_value())
+                        if val.isdigit():
+                            present.add(int(val))
+        except Exception as exc:
+            print(f"[FastAPI] /api/engines InfluxDB query skipped: {exc}")
+
+    return {
+        "dataset": dataset,
+        "total": len(all_ids),
+        "with_data": len(present),
+        "engines": [{"engine_id": eid, "has_data": eid in present} for eid in all_ids],
+    }

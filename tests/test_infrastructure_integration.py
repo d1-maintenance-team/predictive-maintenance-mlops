@@ -92,6 +92,7 @@ def _sample_payload(engine_id: int, cycle: int) -> dict:
     return {
         "engine_id": engine_id,
         "cycle": cycle,
+        "dataset": "itest",
         "setting_1": 0.001,
         "setting_2": 0.0002,
         "setting_3": 100.0,
@@ -356,9 +357,26 @@ def test_03_influxdb_and_e2e_consumer_pipeline() -> None:
         assert len(ruls) >= 1, f"Expected E2E predicted_rul in InfluxDB for engine_id={e2e_eid}"
         os.environ["LAST_E2E_ENGINE_ID"] = str(e2e_eid)
 
+        # Clean up integration-test points so engine-metrics stays pollution-free (B7)
+        delete_api = client.delete_api()
+        delete_api.delete(
+            "1970-01-01T00:00:00Z",
+            "2100-01-01T00:00:00Z",
+            predicate='dataset="itest"',
+            bucket=INFLUX_BUCKET,
+            org=INFLUX_ORG,
+        )
+        delete_api.delete(
+            "1970-01-01T00:00:00Z",
+            "2100-01-01T00:00:00Z",
+            predicate='_measurement="infra_probe"',
+            bucket=INFLUX_BUCKET,
+            org=INFLUX_ORG,
+        )
+
 
 def test_04_grafana_datasource_and_dashboard_query() -> None:
-    """TEST 4: InfluxDB -> Grafana datasource -> provisioned dashboard & live Flux query."""
+    """TEST 4: InfluxDB -> Grafana datasource -> provisioned CycleLeft dashboards, alerts webhook, & live Flux query."""
     _require_stack()
     sess = _http_session()
     sess.auth = (GRAFANA_USER, GRAFANA_PASS)
@@ -368,9 +386,17 @@ def test_04_grafana_datasource_and_dashboard_query() -> None:
     assert ds_health.status_code == 200, ds_health.text
     assert ds_health.json().get("status") == "OK", ds_health.text
 
-    dash = sess.get(f"{base}/api/dashboards/uid/d1-fd001-overview", timeout=10)
-    assert dash.status_code == 200, dash.text
-    assert dash.json()["dashboard"]["title"] == "D1 Predictive Maintenance — FD001"
+    for uid in ("fleet-health", "pipeline-diagnostics"):
+        dash = sess.get(f"{base}/api/dashboards/uid/{uid}", timeout=10)
+        assert dash.status_code == 200, f"Missing dashboard {uid}: {dash.text}"
+
+    # Verify FastAPI /alerts webhook & /api/engines endpoints (B5 & B7)
+    r_post = sess.post(f"{FASTAPI_URL}/alerts", json={"status": "firing", "title": "itest-alert", "alerts": [{"labels": {"engine_id": "31"}}]}, timeout=5)
+    assert r_post.status_code == 200 and r_post.json()["accepted"] is True
+    r_get = sess.get(f"{FASTAPI_URL}/alerts", timeout=5)
+    assert r_get.status_code == 200 and r_get.json()["count"] >= 1
+    r_eng = sess.get(f"{FASTAPI_URL}/api/engines?dataset=test", timeout=5)
+    assert r_eng.status_code == 200 and r_eng.json()["total"] == 100
 
     query_payload = {
         "queries": [
@@ -379,14 +405,14 @@ def test_04_grafana_datasource_and_dashboard_query() -> None:
                 "datasource": {"type": "influxdb", "uid": "influxdb-fd001"},
                 "query": (
                     f'from(bucket: "{INFLUX_BUCKET}") '
-                    '|> range(start: -15m) '
+                    '|> range(start: 0) '
                     '|> filter(fn: (r) => r._measurement == "engine_health" and r._field == "predicted_rul") '
                     '|> last()'
                 ),
                 "rawQuery": True,
             }
         ],
-        "from": "now-15m",
+        "from": "now-24h",
         "to": "now",
     }
     q_resp = sess.post(f"{base}/api/ds/query", json=query_payload, timeout=15)

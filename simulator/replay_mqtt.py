@@ -38,12 +38,13 @@ def make_sensor_offsets(training, drift_sigma: float = 2.5) -> dict[str, float]:
     return {sensor: float(drift_sigma * stds[sensor]) for sensor in DRIFT_SENSORS}
 
 
-def make_message(row, offsets: dict[str, float] | None = None, event_ts: float | None = None) -> dict:
+def make_message(row, offsets: dict[str, float] | None = None, event_ts: float | None = None, dataset: str = "test") -> dict:
     offsets = offsets or {}
     values = row._asdict() if hasattr(row, "_asdict") else row
     return {
         "engine_id": int(values["engine_id"]),
         "cycle": int(values["cycle"]),
+        "dataset": dataset,
         "setting_1": float(values["setting1"]),
         "setting_2": float(values["setting2"]),
         "setting_3": float(values["setting3"]),
@@ -143,7 +144,7 @@ def replay(args):
     training = load_cmapss(args.train)
     test = load_cmapss(args.input)
     offsets = make_sensor_offsets(training, args.drift_sigma) if args.drift else {}
-    raw_messages = [make_message(row, offsets=offsets) for row in selected_rows(test, args.engines)]
+    raw_messages = [make_message(row, offsets=offsets, dataset=args.dataset) for row in selected_rows(test, args.engines)]
     events, inj_stats = apply_fault_injections(
         raw_messages,
         seed=args.seed,
@@ -192,7 +193,8 @@ def parse_args():
     _load_dotenv()
     default_tls = os.getenv("MQTT_TLS", "true").strip().lower() in ("1", "true", "yes")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", default=str(ROOT / "data" / "test_FD001.txt"))
+    parser.add_argument("--dataset", choices=["test", "train"], default="test", help="Dataset tag (test or train)")
+    parser.add_argument("--input", default=None, help="Input C-MAPSS file (defaults to data/<dataset>_FD001.txt)")
     parser.add_argument("--train", default=str(ROOT / "data" / "train_FD001.txt"))
     parser.add_argument("--host", default=os.getenv("MQTT_HOST", "localhost"))
     parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "8883")))
@@ -212,6 +214,8 @@ def parse_args():
     parser.add_argument("--outlier-prob", type=float, default=0.0, help="Probability of injecting an s4=9999 outlier")
     parser.add_argument("--limit", type=int, default=0, help="Optional maximum messages")
     args = parser.parse_args()
+    if args.input is None:
+        args.input = str(ROOT / "data" / f"{args.dataset}_FD001.txt")
     if args.rate <= 0 or args.port < 1 or args.port > 65535:
         parser.error("--rate must be positive and --port must be 1..65535")
     for name in ("delay_prob", "duplicate_prob", "outlier_prob"):
