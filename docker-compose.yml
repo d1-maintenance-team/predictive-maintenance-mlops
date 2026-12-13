@@ -4,13 +4,21 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: d1-pm-mosquitto
+    entrypoint: ["/bin/sh", "/mosquitto/config/entrypoint.sh"]
     ports:
-      - "${MOSQUITTO_PORT:-1884}:1883"
+      - "${MOSQUITTO_TLS_PORT:-8883}:8883"
+    environment:
+      MQTT_REPLAY_PASS: "${MQTT_REPLAY_PASS:?Set MQTT_REPLAY_PASS in .env}"
+      MQTT_NODERED_PASS: "${MQTT_NODERED_PASS:?Set MQTT_NODERED_PASS in .env}"
+      MQTT_HEALTH_PASS: "${MQTT_HEALTH_PASS:?Set MQTT_HEALTH_PASS in .env}"
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infrastructure/mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
+      - ./infrastructure/mosquitto/entrypoint.sh:/mosquitto/config/entrypoint.sh:ro
+      - ./infrastructure/mosquitto/certs:/mosquitto/certs:ro
       - mosquitto_data:/mosquitto/data
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -t health/check -m ok -q 0 || exit 1"]
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 8883 --cafile /mosquitto/certs/ca.crt -u health -P \"$$MQTT_HEALTH_PASS\" -t health/check -m ok -q 0 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -148,9 +156,13 @@ services:
       - "${NODERED_PORT:-1881}:1880"
     environment:
       FLOWS: flows.json
+      MQTT_NODERED_USER: "${MQTT_NODERED_USER:-nodered}"
+      MQTT_NODERED_PASS: "${MQTT_NODERED_PASS:?Set MQTT_NODERED_PASS in .env}"
     volumes:
       - nodered_data:/data
       - ./infrastructure/nodered/flows.json:/data/flows.json:ro
+      - ./infrastructure/nodered/flows_cred.json:/data/flows_cred.json:ro
+      - ./infrastructure/mosquitto/certs/ca.crt:/data/certs/ca.crt:ro
     depends_on:
       mosquitto:
         condition: service_healthy

@@ -7,6 +7,7 @@ import copy
 import json
 import os
 import random
+import ssl
 import time
 from pathlib import Path
 
@@ -17,6 +18,18 @@ from ml.common.labels import USEFUL_SENSORS
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIFT_SENSORS = ("s4", "s7", "s11", "s12", "s15")
+
+
+def _load_dotenv() -> None:
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        os.environ.setdefault(key.strip(), val.strip())
 
 
 def make_sensor_offsets(training, drift_sigma: float = 2.5) -> dict[str, float]:
@@ -140,7 +153,14 @@ def replay(args):
         duplicate_prob=args.duplicate_prob,
         outlier_prob=args.outlier_prob,
     )
-    client = mqtt.Client(client_id=f"fd001-replay-{int(time.time())}")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fd001-replay-{int(time.time())}")
+    if args.user:
+        client.username_pw_set(args.user, args.password)
+    if args.tls:
+        cafile = Path(args.cafile)
+        if not cafile.is_absolute():
+            cafile = ROOT / cafile
+        client.tls_set(ca_certs=str(cafile), cert_reqs=ssl.CERT_REQUIRED)
     client.connect(args.host, args.port, keepalive=60)
     client.loop_start()
     interval = 1.0 / args.rate
@@ -169,11 +189,17 @@ def replay(args):
 
 
 def parse_args():
+    _load_dotenv()
+    default_tls = os.getenv("MQTT_TLS", "true").strip().lower() in ("1", "true", "yes")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", default=str(ROOT / "data" / "test_FD001.txt"))
     parser.add_argument("--train", default=str(ROOT / "data" / "train_FD001.txt"))
     parser.add_argument("--host", default=os.getenv("MQTT_HOST", "localhost"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "1884")))
+    parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "8883")))
+    parser.add_argument("--tls", action=argparse.BooleanOptionalAction, default=default_tls, help="Enable TLS (default from MQTT_TLS)")
+    parser.add_argument("--cafile", default=os.getenv("MQTT_CAFILE", "infrastructure/mosquitto/certs/ca.crt"))
+    parser.add_argument("--user", default=os.getenv("MQTT_REPLAY_USER", "replay"))
+    parser.add_argument("--password", default=os.getenv("MQTT_REPLAY_PASS", ""))
     parser.add_argument("--rate", type=float, default=1.0, help="Messages per second")
     parser.add_argument("--engines", default="all", help="all or comma-separated engine IDs")
     parser.add_argument("--drift", action="store_true", help="Add +2.5 training standard deviations to five sensors")

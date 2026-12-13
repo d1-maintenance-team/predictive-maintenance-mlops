@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -40,7 +42,14 @@ os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1")
 os.environ.setdefault("no_proxy", "localhost,127.0.0.1")
 
 MQTT_HOST = os.getenv("MQTT_HOST", "127.0.0.1")
-MQTT_PORT = int(os.getenv("MQTT_PORT", "1884"))
+MQTT_PORT = int(os.getenv("MQTT_PORT", "8883"))
+MQTT_TLS = os.getenv("MQTT_TLS", "true").strip().lower() in ("1", "true", "yes")
+MQTT_CAFILE = os.getenv("MQTT_CAFILE", "infrastructure/mosquitto/certs/ca.crt")
+MQTT_REPLAY_USER = os.getenv("MQTT_REPLAY_USER", "replay")
+MQTT_REPLAY_PASS = os.getenv("MQTT_REPLAY_PASS", "")
+MQTT_NODERED_USER = os.getenv("MQTT_NODERED_USER", "nodered")
+MQTT_NODERED_PASS = os.getenv("MQTT_NODERED_PASS", "")
+MQTT_HEALTH_PASS = os.getenv("MQTT_HEALTH_PASS", "")
 NODERED_PORT = int(os.getenv("NODERED_PORT", "1881"))
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
 KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "turbofan-telemetry")
@@ -91,8 +100,36 @@ def _sample_payload(engine_id: int, cycle: int) -> dict:
     }
 
 
-def _publish_mqtt(topic: str, payload: str) -> None:
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"infra-pub-{uuid.uuid4().hex[:8]}")
+def _ca_path() -> str:
+    p = Path(MQTT_CAFILE)
+    return str(p if p.is_absolute() else ROOT / p)
+
+
+def _make_mqtt_client(
+    prefix: str,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+    use_tls: bool | None = None,
+) -> mqtt.Client:
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{prefix}-{uuid.uuid4().hex[:8]}")
+    if username is not None:
+        client.username_pw_set(username, password)
+    if MQTT_TLS if use_tls is None else use_tls:
+        client.tls_set(ca_certs=_ca_path(), cert_reqs=ssl.CERT_REQUIRED)
+    return client
+
+
+def _publish_mqtt(
+    topic: str,
+    payload: str,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+) -> None:
+    user = MQTT_REPLAY_USER if username is None else username
+    pwd = MQTT_REPLAY_PASS if password is None else password
+    client = _make_mqtt_client("infra-pub", username=user, password=pwd)
     client.connect(MQTT_HOST, MQTT_PORT, keepalive=30)
     client.loop_start()
     try:
@@ -105,16 +142,18 @@ def _publish_mqtt(topic: str, payload: str) -> None:
 
 
 def test_01_mosquitto_pubsub_and_persistence() -> None:
-    """TEST 1: Python publisher -> Mosquitto -> Python subscriber + persistence config."""
+    """TEST 1: Authenticated TLS publisher (replay) -> Mosquitto -> subscriber (nodered) + persistence config."""
     _require_stack()
     conf_text = (ROOT / "infrastructure" / "mosquitto" / "mosquitto.conf").read_text(encoding="utf-8")
     assert "persistence true" in conf_text
+    assert "allow_anonymous false" in conf_text
 
-    topic = f"d1/infra/test/{uuid.uuid4().hex[:8]}"
-    expected = json.dumps({"probe": "mqtt-ok", "ts": time.time()})
+    # Use a 2-level subtopic under turbofan/raw/ so Node-RED's turbofan/raw/+ does not consume it
+    topic = f"turbofan/raw/test/{uuid.uuid4().hex[:8]}"
+    expected = json.dumps({"probe": "mqtt-tls-ok", "ts": time.time()})
     received: list[tuple[str, str]] = []
 
-    sub = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"infra-sub-{uuid.uuid4().hex[:8]}")
+    sub = _make_mqtt_client("infra-sub", username=MQTT_NODERED_USER, password=MQTT_NODERED_PASS)
     sub.on_message = lambda _c, _u, msg: received.append((msg.topic, msg.payload.decode("utf-8")))
     sub.connect(MQTT_HOST, MQTT_PORT, keepalive=30)
     sub.subscribe(topic, qos=1)
@@ -126,6 +165,71 @@ def test_01_mosquitto_pubsub_and_persistence() -> None:
         while not received and time.time() < deadline:
             time.sleep(0.1)
         assert received == [(topic, expected)]
+    finally:
+        sub.loop_stop()
+        sub.disconnect()
+
+
+def test_01b_mosquitto_tls_auth_and_acl_enforcement() -> None:
+    """TEST 1b (A4): Verify anonymous, non-TLS, and out-of-ACL clients are rejected on port 8883."""
+    _require_stack()
+
+    # 1. Anonymous TLS client refused (CONNACK not authorized)
+    anon_rc: list[object] = []
+    anon = _make_mqtt_client("infra-anon", username=None, password=None, use_tls=True)
+    anon.on_connect = lambda _c, _u, _f, rc, _p: anon_rc.append(rc)
+    anon.connect(MQTT_HOST, MQTT_PORT, keepalive=15)
+    anon.loop_start()
+    try:
+        deadline = time.time() + 5
+        while not anon_rc and time.time() < deadline:
+            time.sleep(0.1)
+        assert anon_rc, "Anonymous client did not receive a CONNACK rejection"
+        assert anon_rc[0] != 0, f"Anonymous client was unexpectedly accepted: {anon_rc[0]}"
+    finally:
+        anon.loop_stop()
+        anon.disconnect()
+
+    # 2. Non-TLS client refused on TLS port 8883
+    plain_connected = False
+    plain_rc: list[object] = []
+    plain = _make_mqtt_client("infra-plain", username=MQTT_REPLAY_USER, password=MQTT_REPLAY_PASS, use_tls=False)
+    plain.on_connect = lambda _c, _u, _f, rc, _p: plain_rc.append(rc)
+    try:
+        plain.connect(MQTT_HOST, MQTT_PORT, keepalive=5)
+        plain.loop_start()
+        time.sleep(1.5)
+        plain_connected = any(rc == 0 for rc in plain_rc)
+    except (OSError, socket.error):
+        plain_connected = False
+    finally:
+        plain.loop_stop()
+        try:
+            plain.disconnect()
+        except Exception:
+            pass
+    assert not plain_connected, "Non-TLS client unexpectedly connected to TLS port 8883"
+
+    # 3. ACL violation: `health` user publishing to `turbofan/raw/test/...` must be denied
+    topic = f"turbofan/raw/test/acl-{uuid.uuid4().hex[:8]}"
+    received: list[str] = []
+    sub = _make_mqtt_client("infra-acl-sub", username=MQTT_NODERED_USER, password=MQTT_NODERED_PASS)
+    sub.on_message = lambda _c, _u, msg: received.append(msg.payload.decode("utf-8"))
+    sub.connect(MQTT_HOST, MQTT_PORT, keepalive=30)
+    sub.subscribe(topic, qos=1)
+    sub.loop_start()
+    try:
+        time.sleep(0.5)
+        bad_pub = _make_mqtt_client("infra-acl-pub", username="health", password=MQTT_HEALTH_PASS)
+        bad_pub.connect(MQTT_HOST, MQTT_PORT, keepalive=15)
+        bad_pub.loop_start()
+        try:
+            bad_pub.publish(topic, json.dumps({"should": "be-denied"}), qos=1)
+            time.sleep(1.5)
+        finally:
+            bad_pub.loop_stop()
+            bad_pub.disconnect()
+        assert not received, f"ACL violation: health user published to {topic} and subscriber received {received}"
     finally:
         sub.loop_stop()
         sub.disconnect()

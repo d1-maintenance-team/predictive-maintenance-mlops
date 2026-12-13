@@ -29,3 +29,22 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 
 - **Decision:** Deferred optional `streaming/mqtt_kafka_bridge.py` per `AGENT_PLAN_D1.md` §2 A3 ("Do this only after A1, A2, A4, A5 and the B workstream are done. If you skip it, document the current design in the README in two sentences.").
 - **Updated:** `README.md` with two sentences documenting the current `Mosquitto -> Node-RED (validation) -> FastAPI /telemetry/publish -> Kafka (keyed by engine_id)` routing design.
+
+## A4 — Mosquitto TLS and ACL
+
+- **Created:**
+  - `infrastructure/mosquitto/make_certs.sh` (generates local CA + server cert with SANs `DNS:mosquitto`, `DNS:localhost`, `IP:127.0.0.1` into gitignored `infrastructure/mosquitto/certs/`).
+  - `infrastructure/mosquitto/acl.conf` (UTF-8 no BOM, LF; per-role ACLs for `replay`, `nodered`, and `health`).
+  - `infrastructure/mosquitto/entrypoint.sh` (UTF-8 no BOM, LF; generates `/mosquitto/data/passwd` from `.env` vars via `mosquitto_passwd -b`, sets `0600` owned by `mosquitto`, execs `mosquitto`).
+  - `infrastructure/nodered/flows_cred.json` (references `${MQTT_NODERED_USER}` and `${MQTT_NODERED_PASS}` with no hardcoded secrets).
+- **Updated:**
+  - `infrastructure/mosquitto/mosquitto.conf` (UTF-8 no BOM, LF; `listener 8883`, TLS CA/cert/key, `allow_anonymous false`, `password_file`, `acl_file`).
+  - `docker-compose.yml` (`mosquitto` on `8883`, TLS healthcheck as `health`; `nodered` mounts `ca.crt` and `flows_cred.json`).
+  - `infrastructure/nodered/flows.json` (`mosquitto-config` on port `8883`, `usetls: true`, `tls: mosquitto-tls`).
+  - `simulator/replay_mqtt.py` (loads `.env` defaults, supports `--tls`/`--no-tls`, `--cafile`, `--user`, `--password`).
+  - `.gitignore` (ignores `infrastructure/mosquitto/certs/`) and `.env.example` (documents new MQTT TLS/ACL vars).
+  - `tests/test_infrastructure_integration.py` (updated MQTT helpers for TLS + credentials; added `test_01b_mosquitto_tls_auth_and_acl_enforcement`).
+- **Accept check:**
+  - `mosquitto` and `nodered` healthy; Mosquitto logs confirm `Client nodered-fd001 negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384` and Node-RED connected to `mqtts://mosquitto:8883`.
+  - `python -m simulator.replay_mqtt --engines 31 --rate 10 --limit 5` → published 5 cycles over TLS 8883.
+  - `pytest -q tests/test_infrastructure_integration.py` → `6 passed, 1 skipped` (34.51s): anonymous TLS refused, non-TLS on 8883 refused, `health` ACL violation denied, and full MQTT → Node-RED → Kafka → Consumer → FastAPI → InfluxDB → Grafana → MLflow pipeline verified over TLS.

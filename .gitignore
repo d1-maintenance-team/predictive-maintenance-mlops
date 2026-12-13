@@ -42,3 +42,4 @@ data/features/*
 !data/**/.gitkeep
 xgboost-branch-audit.zip
 data/window_state.sqlite*
+infrastructure/mosquitto/certs/
