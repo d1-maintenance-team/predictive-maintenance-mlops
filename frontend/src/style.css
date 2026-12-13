@@ -1,6 +1,4 @@
-@import "@fontsource/archivo/400.css";
-@import "@fontsource/archivo/600.css";
-@import "@fontsource/archivo/700.css";
+@import "@fontsource-variable/manrope";
 @import "@fontsource/architects-daughter/400.css";
 
 :root {
@@ -22,7 +20,7 @@
   --critical: #E3515B;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
-  --font-sans: "Archivo", system-ui, -apple-system, sans-serif;
+  --font-sans: "Manrope Variable", "Manrope", system-ui, -apple-system, sans-serif;
   --font-hand: "Architects Daughter", cursive;
 }
 
@@ -788,12 +786,141 @@ html, body { background: linear-gradient(180deg, #1F7FA8 0%, #A8D3D2 62%, #FDD7A
 .scroll-cue { border-bottom-color: #F27545; }
 .eyebrow { color: #C4552A; }
 
-/* sunset above the clouds, behind the transparent 3D canvas */
-#sky-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background: #E9B48F url("/sky/clouds_bg.jpg") center 42% / cover no-repeat;
-  transform-origin: 46% 40%;
-  will-change: transform;
+/* ===== Header: three columns, no band (nav · centred mark · slogan) ===== */
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin: 0;
+  padding: 1.1rem 2.4rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  -webkit-backdrop-filter: none;
+          backdrop-filter: none;
 }
+.topbar-left { display: flex; gap: 2rem; }
+.topbar .nav-link {
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+.topbar .nav-link:hover { color: var(--attention-text); }
+.brand {
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.24em;
+}
+.brand-logo { width: 46px; height: 46px; }
+.topbar-right { justify-content: flex-end; gap: 1.6rem; }
+.topbar-slogan {
+  margin: 0;
+  text-align: right;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* ===== Text sits on the scene itself: no cards, no accent bars ===== */
+.editorial-hero, .pull-quote, .cutaway-caption, .spec-sheet {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  -webkit-backdrop-filter: none;
+          backdrop-filter: none;
+  padding: 0;
+  text-shadow: 0 0 28px rgba(255, 238, 222, 0.9), 0 0 2px rgba(255, 246, 238, 0.6);
+}
+.diagram-band, .live-sheet {
+  background: rgba(250, 246, 242, 0.9);
+  border: 0;
+  border-radius: 2px;
+}
+@media (max-width: 760px) {
+  .topbar { padding: 0.8rem 1rem; }
+  .topbar-left, .topbar-slogan { display: none; }
+}
+
+/* the 3D view is mirrored so the aircraft flies toward the right, away from the headline */
+#scene-canvas { transform: scaleX(-1); }
+
+/* dusk palette: light type over the scene */
+.topbar .nav-link, .topbar-slogan, .brand, .lang-btn { color: #F7F1EC; }
+.topbar .nav-link:hover, .lang-btn:hover { color: #FDD7AA; }
+.editorial-hero, .pull-quote, .cutaway-caption, .spec-sheet {
+  color: #F7F1EC;
+  text-shadow: 0 1px 18px rgba(30, 22, 44, 0.55), 0 0 2px rgba(30, 22, 44, 0.35);
+}
+.editorial-hero h1, .pull-quote h2, .cutaway-caption h2, .spec-sheet h2, .scroll-cue { color: #FBF6F1; }
+.hero-sub, .pull-quote .muted, .ledger dt { color: rgba(247, 241, 236, 0.82); }
+.ledger dd { color: #FBF6F1; }
+.ledger-row { border-color: rgba(247, 241, 236, 0.28); }
+
+/* ===== Projector-readable type, and every text block in a right-hand column so the engine
+   (left half of the frame) is never covered ===== */
+.scene-1, .scene-2, .scene-3, .scene-4, .scene-5, .scene-6, .scene-7, .scene-8 {
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 0;
+}
+.pull-quote, .cutaway-caption, .spec-sheet, .sensor-spread { width: min(440px, 36vw); }
+.diagram-band { width: min(560px, 40vw); }
+.live-sheet { width: min(600px, 44vw); padding: 1.3rem 1.5rem; }
+.live-main { grid-template-columns: 1fr; gap: 0.8rem; }
+.rul-block { border-right: 0; padding-right: 0; }
+.live-bottom { flex-wrap: wrap; gap: 0.8rem; }
+
+.editorial-hero, .pull-quote, .cutaway-caption, .spec-sheet, .sensor-spread {
+  position: relative;
+  isolation: isolate;
+  color: #FFFFFF;
+  text-shadow: 0 2px 4px rgba(16, 10, 28, 0.55), 0 0 22px rgba(16, 10, 28, 0.45);
+}
+/* soft dusk shadow behind the words (no edges, not a card) */
+.editorial-hero::before, .pull-quote::before, .cutaway-caption::before, .spec-sheet::before, .sensor-spread::before {
+  content: "";
+  position: absolute;
+  inset: -22% -18%;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(20, 13, 34, 0.62), rgba(20, 13, 34, 0.38) 55%, rgba(20, 13, 34, 0) 100%);
+  pointer-events: none;
+}
+.editorial-hero h1, .pull-quote h2, .cutaway-caption h2, .spec-sheet h2, .sensor-copy h2,
+.scroll-cue, .ledger dd, .big-stat { color: #FFFFFF; }
+.editorial-hero h1 { font-weight: 800; }
+.hero-sub, .pull-quote p, .pull-quote .muted, .cutaway-caption p, .sensor-copy p, .ledger dt {
+  color: #FFFFFF;
+  opacity: 1;
+  font-size: 1.12rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.hero-sub { font-size: 1.22rem; }
+.scene-index, .scene-index.accent { color: #FFD3A3; font-weight: 700; }
+.accent-heading { color: #FFFFFF; }
+.ledger-row { border-color: rgba(255, 255, 255, 0.35); }
+.big-stat-denom { color: #FFD3A3; }
+.scroll-cue { border-bottom-color: #FFB27A; font-size: 0.95rem; }
+
+.topbar .nav-link, .topbar-slogan, .brand, .lang-btn {
+  color: #FFFFFF;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(16, 10, 28, 0.6), 0 0 14px rgba(16, 10, 28, 0.4);
+}
+.topbar .nav-link { font-size: 0.95rem; }
+.topbar-slogan { font-size: 0.88rem; }
+
+/* data panels stay solid for legibility of the charts */
+.diagram-band, .live-sheet { background: rgba(243, 238, 232, 0.92); color: #1E2B3A; }
+.diagram-note, .live-sheet .muted { color: #3D5566; }
+.stage-label { font-size: 0.82rem; font-weight: 700; background: #FFFFFF; }
+.sensor-spread { background: none; border: 0; padding: 0; flex-direction: column; gap: 0.6rem; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.big-stat { color: #FFB27A; }
+.topbar-slogan { white-space: nowrap; letter-spacing: 0.01em; }
+.editorial-hero { width: min(620px, 46vw); }
+.hero-sub { max-width: 410px; }
+.live-sheet .scene-index, .diagram-band .scene-index { color: #B2471F; }

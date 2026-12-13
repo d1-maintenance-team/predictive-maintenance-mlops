@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource/architects-daughter": "^5.2.5",
     "@fontsource/archivo": "^5.2.5",
     "gsap": "^3.12.7",

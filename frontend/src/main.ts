@@ -16,6 +16,7 @@ import {
   renderPipelineDiagram,
 } from "./diagrams";
 import { buildAirplane } from "./scene/airplane";
+import { buildCloudSky } from "./scene/clouds";
 import { buildTurbofan, TurbofanRig } from "./scene/turbofan";
 import { buildTelemetryFlow } from "./scene/particles";
 
@@ -39,10 +40,8 @@ applyPaletteTokens(activePalette);
 document.title = `${PROJECT_NAME} — ${PROJECT_SLOGAN}`;
 const navBrand = document.getElementById("brand-name-nav");
 if (navBrand) navBrand.textContent = PROJECT_NAME;
-const heroTag = document.getElementById("brand-hero-tag");
-if (heroTag) heroTag.textContent = PROJECT_NAME;
-const heroSlogan = document.getElementById("brand-hero-slogan");
-if (heroSlogan) heroSlogan.textContent = PROJECT_SLOGAN;
+const navSlogan = document.getElementById("brand-slogan-nav");
+if (navSlogan) navSlogan.textContent = PROJECT_SLOGAN;
 const footerTeam = document.getElementById("brand-footer-team");
 if (footerTeam) footerTeam.textContent = TEAM_LINE;
 
@@ -297,7 +296,7 @@ function init3D(): void {
   const canvas = document.getElementById("scene-canvas") as HTMLCanvasElement;
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   } catch {
     document.getElementById("webgl-fallback")?.classList.remove("hidden");
     loader.markSceneReady();
@@ -328,10 +327,9 @@ function init3D(): void {
     scene.environment = pmrem.fromEquirectangular(hdr).texture;
     hdr.dispose();
   });
-  // Backdrop: sunset above a sea of clouds (fixed image layer behind the transparent canvas);
-  // the HDR sky above still provides the reflections and lighting on paint and metal.
+  // Sky + volumetric cumulus are ray-marched in their own pass (scene/clouds.ts);
+  // the HDR sky above only provides reflections and lighting on paint and metal.
   scene.background = null;
-  const backdrop = document.getElementById("sky-backdrop");
   scene.environmentIntensity = 0.55;
 
   // Low golden-hour sun, taken from the panorama (u 0.566, v 0.446 -> elevation ~10 deg).
@@ -343,6 +341,8 @@ function init3D(): void {
   const sun = new THREE.DirectionalLight(0xffb377, 2.6);
   sun.position.copy(sunDir).multiplyScalar(30);
   scene.add(sun);
+  const clouds = buildCloudSky(manager);
+  renderer.autoClear = false;
 
   const airplane = buildAirplane(manager);
   const flight = new THREE.Group(); // gentle flight motion lives here
@@ -401,7 +401,7 @@ function init3D(): void {
     // One continuous dolly: wide air-to-air shot -> push onto the near engine -> into the HPC
     camCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-16.0, 4.2, 19.5), // 0 hero, above the aircraft looking down on the clouds, front three-quarter, slightly below
+        new THREE.Vector3(-13.95, -2.36, 6.45), // 0 hero: close front three-quarter from just below the wing (image mirrored: nose to the right)
         new THREE.Vector3(-8.5, 1.6, 11.0), // 1 closing in
         r(-2.4, 0.35, 4.2), //                   2 engine fills the frame, nacelle opening
         r(-0.25, 0.45, 3.4), //                  3 HPC close-up
@@ -416,15 +416,16 @@ function init3D(): void {
     );
     lookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-3.4, 0.6, 1.0),
-        new THREE.Vector3(A.x * 0.6, A.y * 0.6, A.z * 0.6),
-        r(0, 0, 0),
-        r(-0.06, 0, 0),
-        r(0.05, 0, 0),
-        r(0.05, 0.3, 0),
-        r(0, 0.1, 0),
-        r(0, 0.08, 0),
-        r(-0.06, -0.12, 0),
+        new THREE.Vector3(-2.55, -1.45, 2.75),
+        new THREE.Vector3(A.x * 0.6 - 0.4 * k, A.y * 0.6, A.z * 0.6),
+        // engine kept on the left half of the (mirrored) frame, text column on the right
+        r(-0.55, 0, 0),
+        r(-0.8, 0, 0),
+        r(-0.75, 0, 0),
+        r(-0.75, 0.3, 0),
+        r(-0.8, 0.1, 0),
+        r(-0.8, 0.08, 0),
+        r(-0.85, -0.12, 0),
       ],
       false,
       "centripetal"
@@ -469,6 +470,7 @@ function init3D(): void {
     if (w >= 960) camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    clouds.resize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   };
   updateProjection();
   window.addEventListener("resize", updateProjection);
@@ -498,8 +500,6 @@ function init3D(): void {
 
     const cutAmt = seg(p, 0.15, 0.24);
     airplane.setCutaway(cutAmt);
-    // the backdrop pushes in with the camera dolly
-    if (backdrop) backdrop.style.transform = `scale(${(1.04 + 0.32 * seg(p, 0, 0.4) + (reduced ? 0 : Math.sin(t * 0.08) * 0.01)).toFixed(4)})`;
     engine.visible = engineReady && cutAmt > 0.02; // cutaway turbofan only once the nacelle opens
     const spin = reduced ? 1.2 : 9.0; // rad/s, fan visibly turning
     airplane.setFanAngle(t * spin);
@@ -522,6 +522,9 @@ function init3D(): void {
       camera.position.set(-16.0, 4.2, 19.5);
       camera.lookAt(-3.4, 0.6, 1.0);
     }
+    camera.updateMatrixWorld();
+    clouds.render(renderer, reduced ? 0 : t, 1.0 + 0.35 * seg(p, 0, 0.3));
+    renderer.clearDepth();
     renderer.render(scene, camera);
 
     const labelsOp = seg(p, 0.21, 0.25) * (1 - seg(p, 0.37, 0.41));
@@ -537,10 +540,10 @@ function init3D(): void {
       }
       obj.getWorldPosition(proj);
       proj.project(camera);
-      const ax = (proj.x * 0.5 + 0.5) * window.innerWidth;
+      const ax = (-proj.x * 0.5 + 0.5) * window.innerWidth; // canvas is mirrored (scaleX -1)
       const ay = (-proj.y * 0.5 + 0.5) * window.innerHeight;
       const [ox, oy] = LABEL_OFFSETS[key] ?? [0, -90];
-      const lx = Math.max(90, Math.min(window.innerWidth - 90, ax + ox));
+      const lx = Math.max(90, Math.min(window.innerWidth - 90, ax - ox));
       const ly = Math.max(76, Math.min(window.innerHeight - 60, ay + oy));
       el.style.left = `${lx.toFixed(1)}px`;
       el.style.top = `${ly.toFixed(1)}px`;
