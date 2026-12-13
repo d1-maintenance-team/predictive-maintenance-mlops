@@ -136,3 +136,12 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **E1 (GPU Enabled in `.venv`):** Installed `torch==2.14.1+cu126` and `optuna==5.1.0` into `.venv` (Dockerfile CPU wheel untouched). Verified `torch.cuda.is_available() == True` on `NVIDIA GeForce RTX 3080 Laptop GPU` (8 GB VRAM).
 - **E2 (Locked Protocol):** Generated and committed `artifacts/lstm_v7/protocol.json` before any training run (5 outer engine folds, 3 inner engine folds on fold 0, `active_multi` cuts, 4 seeds `[42, 73, 101, 202]`, search space, and locked CV decision rule).
 - **E3/E8 (`ml/lstm/v7.py` + `tests/test_lstm_v7.py`):** Implemented GPU AMP + AdamW + OneCycleLR + SWA + zero-padded masked windows + normalized age input + 3 causal feature modes (`raw`, `raw_ema10`, `raw_delta_baseline`). Verified causality and zero test-set leakage tests pass.
+
+## Workstreams C & D — CycleLeft 3D Scroll-Story Frontend & Live APIs
+- **C (Project Name `CycleLeft`):** Applied `CycleLeft` across FastAPI `title`, Grafana dashboards/folder, and frontend `<title>`/hero.
+- **D1–D4 (`frontend/` + `api/main.py` + multi-stage `Dockerfile`):**
+  - Built Vite + TypeScript + Three.js + GSAP ScrollTrigger + Lenis scroll-story with self-hosted `@fontsource/archivo` & `@fontsource/architects-daughter` (OFL, zero CDN, total JS bundle `192.5 KB` gzipped `< 900 KB` budget), French default with EN toggle, `prefers-reduced-motion` and WebGL fallback.
+  - Procedural generic twin-engine airliner (`airplane.ts`), 22-blade Fan / 3-row LPC / 9-row HPC (`InstancedMesh` colored by live RUL + pulsing `EdgesGeometry`) / Combustor / HPT / LPT / Nozzle (`turbofan.ts`), clipping-plane nacelle cutaway, 3D-projected stage labels, and streaming sensor/pipeline/drift particles (`particles.ts`).
+  - Added `GET /api/fleet`, `GET /api/engine/{id}/history`, `GET /api/model-card`, `GET /api/drift`, `GET /legacy`, and `StaticFiles` serving `frontend/dist` at `/`.
+  - Captured Playwright screenshots of scenes 0, 3, 6, 8 into `documentation/evidence/frontend_scene_{0,3,6,8}.png` (0 console errors, live RUL `8.5` for engine 31, Grafana link verified).
+  - Full suite after C+D: `45 passed, 1 skipped, 2 warnings in 99.43s`.

@@ -44,3 +44,5 @@ data/features/*
 xgboost-branch-audit.zip
 data/window_state.sqlite*
 infrastructure/mosquitto/certs/
+frontend/node_modules/
+frontend/dist/

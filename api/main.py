@@ -16,6 +16,7 @@ from typing import Any, Literal
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ml.common.labels import USEFUL_SENSORS
@@ -41,14 +42,15 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="D1 Turbofan RUL Prediction API",
-    description="Real-time Remaining Useful Life (RUL) inference backed by Conv1D-BiLSTM-Attention (5-fold).",
+    title="CycleLeft — Turbofan RUL Prediction API",
+    description="Real-time Remaining Useful Life (RUL) prediction for NASA C-MAPSS FD001.",
     version="1.0.0",
     lifespan=lifespan,
 )
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def engine_view():
+
+@app.get("/legacy", response_class=HTMLResponse, include_in_schema=False)
+def legacy_engine_view():
     page = Path(__file__).with_name("engine.html").read_text(encoding="utf-8-sig")
     return page.replace("__GRAFANA_PORT__", str(int(os.getenv("GRAFANA_PORT", "3000"))))
 
@@ -463,3 +465,194 @@ def list_engines(dataset: Literal["test", "train"] = "test") -> dict:
         "with_data": len(present),
         "engines": [{"engine_id": eid, "has_data": eid in present} for eid in all_ids],
     }
+
+
+def _influx_client():
+    token = os.getenv("INFLUX_TOKEN", "")
+    if not token:
+        return None
+    from influxdb_client import InfluxDBClient
+
+    return InfluxDBClient(
+        url=os.getenv("INFLUX_URL", "http://localhost:8086"),
+        token=token,
+        org=os.getenv("INFLUX_ORG", "predictive-maintenance"),
+        timeout=8_000,
+    )
+
+
+@app.get("/api/fleet")
+def get_fleet(dataset: Literal["test", "train"] = "test") -> dict:
+    """Latest predicted RUL, cycle, and health status per engine (D1)."""
+    engines: list[dict[str, Any]] = []
+    client = _influx_client()
+    if client is not None:
+        try:
+            with client:
+                bucket = os.getenv("INFLUX_BUCKET", "engine-metrics")
+                flux = (
+                    f'from(bucket: "{bucket}") |> range(start: 0) '
+                    f'|> filter(fn: (r) => r._measurement == "engine_health" and r.dataset == "{dataset}" '
+                    f'and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "rul_low" or r._field == "rul_high")) '
+                    f'|> pivot(rowKey: ["_time", "engine_id", "status", "model_version"], columnKey: ["_field"], valueColumn: "_value") '
+                    f'|> group(columns: ["engine_id"]) |> sort(columns: ["_time"]) |> last(column: "cycle")'
+                )
+                for tbl in client.query_api().query(flux):
+                    for rec in tbl.records:
+                        eid = rec.values.get("engine_id")
+                        if not str(eid).isdigit():
+                            continue
+                        rul = float(rec.values.get("predicted_rul", 0.0))
+                        rul_low = rec.values.get("rul_low")
+                        rul_high = rec.values.get("rul_high")
+                        engines.append({
+                            "engine_id": int(eid),
+                            "cycle": int(rec.values.get("cycle", 0)),
+                            "predicted_rul": round(rul, 2),
+                            "rul_low": round(float(rul_low), 2) if rul_low is not None else None,
+                            "rul_high": round(float(rul_high), 2) if rul_high is not None else None,
+                            "status": str(rec.values.get("status", _classify_health(rul)[0])),
+                            "model_version": str(rec.values.get("model_version", "")),
+                            "time": rec.get_time().isoformat() if rec.get_time() else None,
+                        })
+        except Exception as exc:
+            print(f"[FastAPI] /api/fleet query error: {exc}")
+
+    engines.sort(key=lambda r: r["predicted_rul"])
+    rul_cap = 130
+    try:
+        rul_cap = int(get_bundle().config.get("rul_cap", 130))
+    except Exception:
+        pass
+    return {
+        "dataset": dataset,
+        "count": len(engines),
+        "grafana_port": int(os.getenv("GRAFANA_PORT", "3000")),
+        "thresholds": {
+            "critical": CRITICAL_THRESHOLD,
+            "warning": WARNING_THRESHOLD,
+            "rul_cap": rul_cap,
+        },
+        "engines": engines,
+    }
+
+
+@app.get("/api/engine/{engine_id}/history")
+def get_engine_history(engine_id: int, dataset: Literal["test", "train"] = "test") -> dict:
+    """RUL-vs-cycle trajectory for one engine (D1)."""
+    points: list[dict[str, Any]] = []
+    client = _influx_client()
+    if client is not None:
+        try:
+            with client:
+                bucket = os.getenv("INFLUX_BUCKET", "engine-metrics")
+                flux = (
+                    f'from(bucket: "{bucket}") |> range(start: 0) '
+                    f'|> filter(fn: (r) => r._measurement == "engine_health" and r.dataset == "{dataset}" '
+                    f'and r.engine_id == "{engine_id}" and (r._field == "cycle" or r._field == "predicted_rul" or r._field == "true_rul")) '
+                    f'|> pivot(rowKey: ["_time", "engine_id"], columnKey: ["_field"], valueColumn: "_value") '
+                    f'|> group() |> sort(columns: ["cycle"])'
+                )
+                seen: dict[int, dict[str, Any]] = {}
+                for tbl in client.query_api().query(flux):
+                    for rec in tbl.records:
+                        cyc = rec.values.get("cycle")
+                        rul = rec.values.get("predicted_rul")
+                        if cyc is None or rul is None:
+                            continue
+                        item = {"cycle": int(cyc), "predicted_rul": round(float(rul), 2)}
+                        if rec.values.get("true_rul") is not None:
+                            item["true_rul"] = round(float(rec.values["true_rul"]), 2)
+                        seen[int(cyc)] = item
+                points = [seen[c] for c in sorted(seen)]
+        except Exception as exc:
+            print(f"[FastAPI] /api/engine/{engine_id}/history query error: {exc}")
+    return {"engine_id": engine_id, "dataset": dataset, "points": points}
+
+
+@app.get("/api/model-card")
+def get_model_card() -> dict:
+    """Champion metadata + dynamic comparison bars from generated artifacts (D1, never hardcoded in frontend)."""
+    champion: dict[str, Any] = {}
+    try:
+        b = get_bundle()
+        reg = getattr(b, "registry_info", None) or {}
+        champion = {
+            "model_type": b.config.get("model_type"),
+            "model_version": b.config.get("model_version"),
+            "registered_model": reg.get("registered_model"),
+            "version": reg.get("version"),
+            "alias": reg.get("alias"),
+            "rul_cap": b.config.get("rul_cap"),
+            "source": b.source,
+        }
+    except Exception:
+        pass
+
+    comparison: list[dict[str, Any]] = []
+    comp_json = Path("artifacts/reference_fd001/comparison.json")
+    if comp_json.exists():
+        try:
+            raw = json.loads(comp_json.read_text(encoding="utf-8"))
+            models = raw.get("metrics", raw.get("models", {}))
+            for key, label, cls in [
+                ("xgboost", "XGBoost (5-fold)", ""),
+                ("lstm_v7", "LSTM v7 (GPU)", "amber"),
+                ("lstm_v6", "LSTM v6 (archive)", "amber"),
+                ("published_li_2018", "Li et al. 2018 (CNN)", "ref"),
+                ("published_zheng_2017", "Zheng et al. 2017 (LSTM)", "ref"),
+            ]:
+                entry = models.get(key)
+                if not isinstance(entry, dict):
+                    continue
+                rmse = entry.get("rmse")
+                if rmse is None and isinstance(entry.get("clip_to_model_cap"), dict):
+                    rmse = entry["clip_to_model_cap"].get("rmse")
+                if rmse is not None:
+                    comparison.append({"key": key, "label": label, "rmse": float(rmse), "cls": cls})
+        except Exception:
+            pass
+
+    v7_path = Path("artifacts/lstm_v7/official.json")
+    if v7_path.exists() and not any(c["key"] == "lstm_v7" for c in comparison):
+        try:
+            v7 = json.loads(v7_path.read_text(encoding="utf-8"))
+            rmse = v7.get("official_test_cv20", {}).get("rmse")
+            if rmse is not None:
+                comparison.insert(1, {"key": "lstm_v7", "label": "LSTM v7 (GPU)", "rmse": float(rmse), "cls": "amber"})
+        except Exception:
+            pass
+
+    return {"champion": champion, "comparison": comparison}
+
+
+@app.get("/api/drift")
+def get_latest_drift() -> dict:
+    """Latest Evidently drift check written to InfluxDB (D1)."""
+    out: dict[str, Any] = {"dataset_drift": 0, "drift_share": 0.0, "n_drifted": 0, "retrain_triggered": 0, "promoted": 0, "time": None}
+    client = _influx_client()
+    if client is not None:
+        try:
+            with client:
+                bucket = os.getenv("INFLUX_BUCKET", "engine-metrics")
+                flux = (
+                    f'from(bucket: "{bucket}") |> range(start: 0) '
+                    f'|> filter(fn: (r) => r._measurement == "drift") |> last()'
+                )
+                for tbl in client.query_api().query(flux):
+                    for rec in tbl.records:
+                        out[rec.get_field()] = rec.get_value()
+                        if rec.get_time():
+                            out["time"] = rec.get_time().isoformat()
+        except Exception as exc:
+            print(f"[FastAPI] /api/drift query error: {exc}")
+    return out
+
+
+_FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+if (_FRONTEND_DIST / "index.html").exists():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
+else:
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def fallback_engine_view():
+        return legacy_engine_view()
