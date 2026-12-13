@@ -74,9 +74,10 @@ def test_mlflow_full_5fold_registration_and_fastapi_serving(monkeypatch) -> None
         artifact_dir="artifacts/lstm",
         tracking_uri="http://localhost:5000",
         run_name="v6_full_5fold_ensemble_bundle",
-        set_production_alias=True,
+        set_production_alias=False,
     )
     assert ver is not None
+    monkeypatch.setattr("api.main.MLFLOW_MODEL_URI", f"models:/fd001_rul_lstm/{ver}")
 
     _, test_df, rul_df = load_fd001("data", rul_cap=125)
     with TestClient(app) as client:

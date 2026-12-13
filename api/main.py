@@ -22,9 +22,9 @@ from ml.xgboost.predict import XGBoostInferenceBundle
 
 ARTIFACT_DIR = Path(os.getenv("LSTM_ARTIFACT_DIR", "artifacts/lstm"))
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
-MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_lstm@production")
+MLFLOW_MODEL_URI = os.getenv("MLFLOW_MODEL_URI", "models:/fd001_rul_champion@production")
 PREFER_MLFLOW = os.getenv("PREFER_MLFLOW_REGISTRY", "1").lower() not in ("0", "false", "no")
-MODEL_BACKEND = os.getenv("MODEL_BACKEND", "lstm").lower()
+MODEL_BACKEND = os.getenv("MODEL_BACKEND", "auto").lower()
 XGBOOST_MODEL_PATH = Path(os.getenv("XGBOOST_MODEL_PATH", "models/xgboost/final_ensemble"))
 WARNING_THRESHOLD = float(os.getenv("RUL_WARNING_THRESHOLD", "50.0"))
 CRITICAL_THRESHOLD = float(os.getenv("RUL_CRITICAL_THRESHOLD", "20.0"))
@@ -63,14 +63,73 @@ _stats = {
 }
 
 
-def _load_bundle() -> LSTMInferenceBundle:
+def _parse_mlflow_uri(model_uri: str) -> tuple[str | None, str | None]:
+    """Parse models:/<name>@<alias> or models:/<name>/<version> into (name, alias_or_ver)."""
+    if not model_uri.startswith("models:/"):
+        return None, None
+    rest = model_uri[len("models:/") :]
+    if "@" in rest:
+        name, alias = rest.split("@", 1)
+        return name, alias
+    if "/" in rest:
+        name, ver = rest.split("/", 1)
+        return name, ver
+    return rest, None
+
+
+def _load_from_mlflow(tracking_uri: str, model_uri: str):
+    import mlflow
+    from mlflow.tracking import MlflowClient
+
+    mlflow.set_tracking_uri(tracking_uri)
+    client = MlflowClient(tracking_uri=tracking_uri)
+    reg_name, alias_or_ver = _parse_mlflow_uri(model_uri)
+    version = None
+    alias = None
+    if reg_name and alias_or_ver:
+        if "@" in model_uri:
+            mv = client.get_model_version_by_alias(reg_name, alias_or_ver)
+            version = str(mv.version)
+            alias = alias_or_ver
+        else:
+            version = alias_or_ver
+
+    dl_root = Path(mlflow.artifacts.download_artifacts(artifact_uri=model_uri))
+    manifest_matches = list(dl_root.rglob("model_manifest.json"))
+    cfg_matches = list(dl_root.rglob("config.json"))
+    if manifest_matches:
+        bundle = XGBoostInferenceBundle(model_path=manifest_matches[0].parent)
+    elif cfg_matches:
+        bundle = LSTMInferenceBundle(artifact_dir=cfg_matches[0].parent, source=f"mlflow:{model_uri}")
+    else:
+        raise FileNotFoundError(f"Unrecognized MLflow bundle layout downloaded from {model_uri}")
+
+    bundle.source = f"mlflow:{model_uri}"
+    bundle.registry_info = {
+        "registered_model": reg_name,
+        "version": version,
+        "alias": alias,
+    }
+    return bundle
+
+
+def _load_bundle():
     global _bundle
     with _lock:
-        if MODEL_BACKEND == "xgboost":
+        if PREFER_MLFLOW and MODEL_BACKEND in ("auto", "xgboost", "mlflow"):
+            try:
+                _bundle = _load_from_mlflow(MLFLOW_TRACKING_URI, MLFLOW_MODEL_URI)
+                return _bundle
+            except Exception as exc:
+                print(f"[FastAPI] MLflow load from {MLFLOW_MODEL_URI} failed ({exc}); falling back to local bundle")
+
+        if MODEL_BACKEND in ("auto", "xgboost", "mlflow"):
             _bundle = XGBoostInferenceBundle(model_path=XGBOOST_MODEL_PATH)
+            _bundle.registry_info = {"registered_model": None, "version": None, "alias": None}
         elif MODEL_BACKEND == "lstm" and (ARTIFACT_DIR / "result5.json").exists():
             from ml.lstm.candidate import StudyBundle
             _bundle = StudyBundle(ARTIFACT_DIR)
+            _bundle.registry_info = {"registered_model": None, "version": None, "alias": None}
         elif MODEL_BACKEND == "lstm":
             _bundle = LSTMInferenceBundle.from_mlflow_or_local(
                 mlflow_uri=MLFLOW_TRACKING_URI,
@@ -78,8 +137,14 @@ def _load_bundle() -> LSTMInferenceBundle:
                 fallback_dir=ARTIFACT_DIR,
                 prefer_mlflow=PREFER_MLFLOW,
             )
+            reg_name, alias_or_ver = _parse_mlflow_uri(MLFLOW_MODEL_URI)
+            _bundle.registry_info = {
+                "registered_model": reg_name if _bundle.source.startswith("mlflow:") else None,
+                "version": None,
+                "alias": alias_or_ver if (_bundle.source.startswith("mlflow:") and "@" in MLFLOW_MODEL_URI) else None,
+            }
         else:
-            raise ValueError("MODEL_BACKEND must be 'lstm' or 'xgboost'")
+            raise ValueError("MODEL_BACKEND must be 'auto', 'mlflow', 'lstm', or 'xgboost'")
         return _bundle
 
 
@@ -176,9 +241,14 @@ def _classify_health(rul: float) -> tuple[Literal["NORMAL", "WARNING", "CRITICAL
 def health() -> dict:
     try:
         bundle = get_bundle()
+        reg = getattr(bundle, "registry_info", None) or {}
         return {
             "status": "ok",
             "model_type": bundle.config.get("model_type"),
+            "model_version": bundle.config.get("model_version"),
+            "registered_model": reg.get("registered_model"),
+            "version": reg.get("version"),
+            "alias": reg.get("alias"),
             "window_size": bundle.config.get("window_size"),
             "rul_cap": bundle.config.get("rul_cap"),
             "n_folds_loaded": len(bundle.models),

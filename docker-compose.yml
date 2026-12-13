@@ -133,10 +133,10 @@ services:
       - "${FASTAPI_PORT:-8000}:8000"
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
-      MLFLOW_MODEL_URI: "${MLFLOW_MODEL_URI:-models:/fd001_rul_lstm@production}"
+      MLFLOW_MODEL_URI: "${MLFLOW_MODEL_URI:-models:/fd001_rul_champion@production}"
       GRAFANA_PORT: "${GRAFANA_PORT:-3000}"
       LSTM_ARTIFACT_DIR: /app/artifacts/lstm
-      MODEL_BACKEND: "${MODEL_BACKEND:-xgboost}"
+      MODEL_BACKEND: "${MODEL_BACKEND:-auto}"
       XGBOOST_MODEL_PATH: "${XGBOOST_MODEL_PATH:-/app/models/xgboost/final_ensemble}"
       KAFKA_BOOTSTRAP: kafka:29092
       KAFKA_TOPIC: "${KAFKA_TOPIC:-turbofan-telemetry}"

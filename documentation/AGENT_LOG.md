@@ -62,3 +62,10 @@ Branch: `feature/final-polish` (branched from `feature/xgboost-model` snapshot `
 - **Created:** `evaluation/results_table.py` generating one canonical FD001 table from `artifacts/reference_fd001/comparison.json`, `artifacts/lstm/metrics.json`, and `artifacts/lstm_official/comparison.json`.
 - **Updated:** `README.md` (canonical table + measured RAM during replay: **1.32 GiB** total across all 8 containers) and `c:\IoT-Cloud-project\Explanation.txt` (aligned with XGBoost 5-fold champion at 10.786 RMSE vs LSTM v6 at 14.323 RMSE).
 - **Accept check:** `docker compose config --quiet` passed; `docker stats --no-stream` during 30-cycle replay measured `1.32 GiB`; `pytest -q tests` initially surfaced MLflow OOM at 2 workers / 1024m, fixed with `--workers 1` and `mem_limit: 1536m`, after which `test_student_a_pipeline.py` passed (`4 passed`).
+
+## A5 — One Champion, Versioned in MLflow, Served by FastAPI
+
+- **Created:** `ml/register_champion.py` and `tests/test_a5_champion_registry.py`.
+- **Registered:** 5-fold XGBoost ensemble as MLflow pyfunc `fd001_rul_champion` v1 with alias `@production` (`model_family=xgboost`, `rul_cap=130`, all 17 artifacts including normalizers/metadata/manifest), removed stale `@production` alias from `fd001_rul_lstm`, and logged competing `challenger_lstm_v6_5fold` in the same `D1-FD001-RUL` experiment with matching metric keys (`test_rmse`, `test_mae`, `test_nasa_score`, `test_overestimation_pct`).
+- **Updated:** `api/main.py`, `docker-compose.yml`, `.env.example`, and `tests/test_student_a_pipeline.py` so FastAPI defaults to `MODEL_BACKEND=auto` and loads `models:/fd001_rul_champion@production` from MLflow (falling back to local only if MLflow is unreachable) and `/health` reports `source`, `registered_model`, `version`, `alias`, `rul_cap`, and `model_type`.
+- **Accept check:** `GET /health` returned `source: mlflow:models:/fd001_rul_champion@production`, `registered_model: fd001_rul_champion`, `version: 1`, `alias: production`, `model_type: xgboost`, `rul_cap: 130`, `n_folds_loaded: 5`.
