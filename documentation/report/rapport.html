@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rapport — ARGUS-X : maintenance prédictive temps réel</title>
+<style>
+@page { size: A4; margin: 22mm 20mm 20mm 20mm; }
+@page :first { margin: 14mm 16mm; }
+* { box-sizing: border-box; }
+body { font-family: "Segoe UI", "Calibri", Arial, sans-serif; font-size: 11pt; line-height: 1.55; color: #1b1f27; margin: 0; }
+h1, h2, h3 { color: #14213D; font-weight: 600; page-break-after: avoid; }
+h1 { font-size: 20pt; margin: 0 0 6mm; padding-bottom: 3mm; border-bottom: 1.2pt solid #14213D; page-break-before: always; }
+h2 { font-size: 14pt; margin: 7mm 0 2.5mm; }
+h3 { font-size: 12pt; margin: 5mm 0 2mm; }
+p { margin: 0 0 3mm; text-align: justify; }
+ul, ol { margin: 0 0 3mm 5mm; padding-left: 4mm; }
+li { margin-bottom: 1mm; }
+figure { margin: 4mm 0 5mm; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; border: 0.6pt solid #c9ced6; }
+figure img.nb { border: 0; }
+figcaption { font-size: 9.5pt; color: #4a5160; margin-top: 2mm; font-style: italic; }
+table { width: 100%; border-collapse: collapse; margin: 3mm 0 5mm; font-size: 9.8pt; page-break-inside: avoid; }
+th, td { border: 0.6pt solid #b9c0cb; padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; }
+th { background: #eef1f5; color: #14213D; font-weight: 600; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+tr.best td { font-weight: 600; }
+.caption-t { font-size: 9.5pt; color: #4a5160; font-style: italic; text-align: center; margin-top: -3mm; margin-bottom: 5mm; }
+.note { border-left: 2pt solid #14213D; background: #f5f7fa; padding: 2.5mm 4mm; margin: 3mm 0 4mm; font-size: 10pt; }
+code { font-family: Consolas, monospace; font-size: 9.5pt; background: #f1f3f6; padding: 0 1mm; }
+
+/* cover */
+.cover { height: 269mm; display: flex; flex-direction: column; page-break-after: always; }
+.cover-head { display: grid; grid-template-columns: 30mm 1fr 30mm; align-items: center; gap: 4mm; padding-bottom: 5mm; border-bottom: 0.8pt solid #14213D; }
+.cover-head img { width: 30mm; height: 24mm; object-fit: contain; }
+.cover-head .inst { text-align: center; color: #14213D; line-height: 1.35; }
+.cover-head .inst .u { font-size: 12.5pt; font-weight: 600; }
+.cover-head .inst .s { font-size: 11pt; margin-top: 1.5mm; }
+.cover-head .inst .d { font-size: 9.5pt; color: #4a5160; margin-top: 1.5mm; }
+.cover-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.cover-mid .kind { font-size: 10.5pt; letter-spacing: 0.18em; text-transform: uppercase; color: #4a5160; margin-bottom: 7mm; }
+.cover-mid .title { font-size: 26pt; font-weight: 600; color: #14213D; line-height: 1.2; margin-bottom: 5mm; }
+.cover-mid .desc { font-size: 12pt; color: #333a46; max-width: 140mm; margin: 0 auto; line-height: 1.5; }
+.cover-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; border-top: 0.8pt solid #14213D; padding-top: 5mm; font-size: 11pt; }
+.cover-foot .lbl { font-size: 9pt; letter-spacing: 0.12em; text-transform: uppercase; color: #4a5160; margin-bottom: 1.5mm; }
+.cover-foot .right { text-align: right; }
+.cover-year { text-align: center; font-size: 10pt; color: #4a5160; margin-top: 5mm; }
+
+/* toc */
+.toc { page-break-after: always; }
+.toc h1 { page-break-before: avoid; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc li { display: flex; border-bottom: 0.5pt dotted #b9c0cb; padding: 1.4mm 0; margin: 0; }
+.toc li.sub { padding-left: 7mm; font-size: 10pt; color: #333a46; }
+.toc li span:first-child { flex: 1; }
+
+/* architecture diagram */
+.arch { width: 100%; }
+
+/* ===== v2 design ===== */
+body { font-family: Cambria, "Times New Roman", Georgia, serif; font-size: 11pt; line-height: 1.6; color: #1e222b; }
+h1, h2, h3, th, figcaption, .caption-t, .toc, .kpis, .cover, .note { font-family: "Segoe UI", Calibri, Arial, sans-serif; }
+h2 { font-size: 13.5pt; color: #14213D; border-left: 3pt solid #14213D; padding-left: 3mm; margin-top: 8mm; }
+h3 { font-size: 11.5pt; color: #2b3a5a; }
+h1.ch { border: 0; padding: 0 0 4mm; margin: 0 0 8mm; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6mm; align-items: end; border-bottom: 0.8pt solid #14213D; }
+h1.ch .chn { grid-column: 1 / span 2; font-size: 9pt; font-weight: 500; letter-spacing: 0.22em; text-transform: uppercase; color: #6b7385; margin-bottom: 2mm; }
+h1.ch .chbig { font-size: 46pt; font-weight: 300; line-height: 0.85; color: #14213D; }
+h1.ch .cht { font-size: 21pt; font-weight: 600; line-height: 1.15; color: #14213D; padding-bottom: 1mm; }
+p { hyphens: auto; }
+table { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 9.4pt; border: 0; border-top: 1.2pt solid #14213D; border-bottom: 1.2pt solid #14213D; }
+th { background: #14213D; color: #fff; border: 0; font-weight: 600; padding: 2mm 2.4mm; }
+td { border: 0; border-bottom: 0.5pt solid #d7dce4; padding: 1.8mm 2.4mm; }
+tr:nth-child(even) td { background: #f6f8fb; }
+tr.best td { background: #e9eef6; color: #14213D; }
+figure img { border: 0.5pt solid #d7dce4; }
+figcaption { font-style: normal; color: #4a5160; }
+figcaption b { color: #14213D; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 6mm 0 6mm; border-top: 1.2pt solid #14213D; border-bottom: 1.2pt solid #14213D; }
+.kpis div { padding: 4mm 3.5mm; border-right: 0.5pt solid #d7dce4; }
+.kpis div:last-child { border-right: 0; }
+.kpis b { display: block; font-size: 20pt; font-weight: 600; color: #14213D; line-height: 1.1; margin-bottom: 1.5mm; }
+.kpis span { font-size: 8.6pt; color: #4a5160; line-height: 1.35; display: block; }
+.kw { font-size: 10pt; color: #4a5160; }
+code { background: #eef1f5; color: #14213D; border-radius: 1pt; }
+/* cover */
+.cover-mid .kind { font-size: 9.5pt; letter-spacing: 0.26em; margin-bottom: 9mm; }
+.cover-mid .brand { font-family: "Segoe UI", Arial, sans-serif; font-size: 40pt; font-weight: 300; letter-spacing: 0.32em; color: #14213D; padding-left: 0.32em; }
+.cover-mid .rule { width: 22mm; height: 1.4pt; background: #14213D; margin: 6mm auto 6mm; }
+.cover-mid .title { font-family: Cambria, Georgia, serif; font-size: 22pt; font-weight: 400; line-height: 1.3; margin-bottom: 8mm; }
+.cover-mid .desc { font-family: Cambria, Georgia, serif; font-size: 11.5pt; color: #4a5160; max-width: 128mm; }
+.cover-foot { font-family: Cambria, Georgia, serif; font-size: 12pt; line-height: 1.6; }
+.cover-foot .lbl { font-family: "Segoe UI", Arial, sans-serif; }
+.cover-head .inst .u { font-size: 13pt; letter-spacing: 0.02em; }
+/* toc */
+.toc li { font-size: 11pt; padding: 2mm 0; }
+.toc li.sub { font-size: 9.5pt; color: #6b7385; padding: 0.8mm 0 2mm 9mm; border-bottom: 0.5pt solid #e3e7ee; }
+.toc li:not(.sub) { border-bottom: 0; font-weight: 600; color: #14213D; }
+
+/* ===== template-inspired design ===== */
+:root { --steel: #3F5F82; --navy: #14213D; --amber: #F2A93B; }
+@page :first { margin: 0; }
+.cover2 { width: 210mm; height: 297mm; display: grid; grid-template-columns: 112mm 98mm; page-break-after: always; overflow: hidden; }
+.c-left { position: relative; background: var(--steel); color: #fff; padding: 16mm 14mm 16mm 16mm; font-family: "Segoe UI", Arial, sans-serif; display: flex; flex-direction: column; }
+.c-left::before { content: ""; position: absolute; left: 8mm; top: 12mm; width: 0.6pt; height: 22mm; background: rgba(255,255,255,0.6); }
+.c-logos { display: flex; gap: 4mm; align-items: center; background: #fff; padding: 2.5mm 4mm; align-self: flex-start; }
+.c-logos img { height: 17mm; width: auto; }
+.c-inst { margin-top: 5mm; font-size: 11pt; font-weight: 600; line-height: 1.35; }
+.c-inst span { font-weight: 400; font-size: 9.5pt; opacity: 0.9; }
+.c-title { margin-top: 30mm; font-family: Bahnschrift, "Segoe UI", sans-serif; font-stretch: condensed; font-weight: 700; font-size: 60pt; line-height: 0.95; color: var(--amber); letter-spacing: 0.01em; }
+.c-sub { white-space: nowrap; font-family: Bahnschrift, "Segoe UI", sans-serif; font-weight: 300; font-size: 22pt; letter-spacing: 0.06em; margin-top: 2mm; }
+.c-rule { width: 16mm; height: 1.6pt; background: var(--amber); margin: 7mm 0 6mm; }
+.c-desc { font-size: 10.5pt; line-height: 1.55; max-width: 82mm; opacity: 0.95; margin-bottom: 14mm; }
+.c-k { font-family: Bahnschrift, sans-serif; font-weight: 600; font-size: 10pt; letter-spacing: 0.12em; color: var(--amber); margin-top: 4mm; }
+.c-v { font-size: 11.5pt; line-height: 1.45; margin-top: 1mm; }
+.c-vert { position: absolute; left: 7mm; bottom: 16mm; transform: rotate(-90deg); transform-origin: left bottom; white-space: nowrap; font-family: Bahnschrift, sans-serif; font-weight: 600; font-size: 9pt; letter-spacing: 0.14em; color: var(--amber); width: 0; }
+.c-right { position: relative; background: #1c2a40; }
+.c-right img { width: 100%; height: 100%; object-fit: cover; object-position: 22% 50%; display: block; border: 0; }
+.c-tag { position: absolute; right: 10mm; bottom: 14mm; border: 1pt solid var(--amber); background: rgba(20,33,61,0.75); color: #fff; font-family: Bahnschrift, sans-serif; font-size: 8.5pt; letter-spacing: 0.12em; padding: 2.5mm 4mm; }
+/* inner pages */
+h1.ch { border-bottom: 0; grid-template-columns: auto 1fr; }
+h1.ch .chn { color: var(--steel); }
+h1.ch .chbig { font-family: Bahnschrift, sans-serif; font-weight: 700; font-stretch: condensed; color: var(--amber); font-size: 44pt; }
+h1.ch .cht { font-family: Bahnschrift, sans-serif; font-stretch: condensed; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; font-size: 22pt; }
+h1.ch::after { content: ""; grid-column: 1 / span 2; height: 1.6pt; width: 18mm; background: var(--amber); margin-top: 3mm; }
+h2 { font-family: Bahnschrift, "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: 0.03em; font-size: 12.5pt; border-left: 3pt solid var(--amber); }
+th { background: var(--steel); }
+table { border-top-color: var(--steel); border-bottom-color: var(--steel); }
+.kpis { border: 0; gap: 3mm; }
+.kpis div { background: var(--amber); border: 0; padding: 5mm 4mm; }
+.kpis div:nth-child(even) { background: var(--steel); }
+.kpis div:nth-child(even) b, .kpis div:nth-child(even) span { color: #fff; }
+.kpis b { font-family: Bahnschrift, sans-serif; font-size: 22pt; color: var(--navy); }
+.kpis span { color: #1e222b; }
+.note, .callout { background: var(--amber); border: 0; color: #1e222b; padding: 4mm 5mm; font-family: "Segoe UI", sans-serif; font-size: 10pt; margin: 4mm 0 5mm; }
+.callout b.t { display: block; font-family: Bahnschrift, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 1mm; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; page-break-inside: avoid; margin: 3mm 0 5mm; }
+.duo figure { margin: 0; }
+.toc h1 { font-family: Bahnschrift, sans-serif; font-stretch: condensed; text-transform: uppercase; border-bottom: 0; }
+.toc h1::after { content: ""; display: block; width: 18mm; height: 1.6pt; background: var(--amber); margin-top: 3mm; }
+
+</style>
+</head>
+<body>
+
+<!-- ======================= PAGE DE GARDE ======================= -->
+<section class="cover2">
+  <div class="c-left">
+    <div class="c-logos"><img src="logos/uae.jpg" alt="UAE"><img src="logos/ensah.png" alt="ENSAH"></div>
+    <div class="c-inst">Université Abdelmalek Essaâdi<br><span>École Nationale des Sciences Appliquées d'Al Hoceima</span></div>
+    <div class="c-title">ARGUS-X</div>
+    <div class="c-sub">RAPPORT DE PROJET</div>
+    <div class="c-rule"></div>
+    <div class="c-desc">Maintenance prédictive en temps réel avec chaîne MLOps : prédiction de la durée de vie résiduelle (RUL) des moteurs turbofan NASA C-MAPSS FD001.</div>
+    <div class="c-k">RÉALISÉ PAR</div>
+    <div class="c-v">Maroua Arbouni<br>Jihane Benzerkane</div>
+    <div class="c-k">ENCADRÉ PAR</div>
+    <div class="c-v">Pr. Hayat Routaib</div>
+    <div class="c-vert">2026 – 2027 · TDIA2 · IoT &amp; Cloud · Sujet D1</div>
+  </div>
+  <div class="c-right"><img src="screens/cover_photo.jpg" alt=""><div class="c-tag">SUJET D1 · NASA C-MAPSS FD001</div></div>
+</section>
+
+<!-- ======================= SOMMAIRE ======================= -->
+<section class="toc">
+  <h1>Sommaire</h1>
+  <ol>
+    <li><span>Résumé</span></li>
+    <li><span>1. Introduction et contexte</span></li>
+    <li class="sub"><span>1.1 Problématique · 1.2 Objectifs · 1.3 Contraintes du projet</span></li>
+    <li><span>2. Le jeu de données NASA C-MAPSS FD001</span></li>
+    <li class="sub"><span>2.1 Description · 2.2 Analyse exploratoire · 2.3 Sélection des capteurs · 2.4 Cible RUL</span></li>
+    <li><span>3. Architecture du système</span></li>
+    <li class="sub"><span>3.1 Vue d'ensemble · 3.2 Services Docker · 3.3 Flux de données · 3.4 Sécurité</span></li>
+    <li><span>4. Traitement du flux : fenêtrage, ordre et retard</span></li>
+    <li><span>5. Modélisation de la RUL</span></li>
+    <li class="sub"><span>5.1 Prétraitement · 5.2 XGBoost · 5.3 LSTM · 5.4 Protocole d'évaluation</span></li>
+    <li><span>6. Résultats et comparaison des modèles</span></li>
+    <li><span>7. Versionnement et service du modèle (MLflow, FastAPI)</span></li>
+    <li><span>8. Supervision : Grafana et alertes</span></li>
+    <li><span>9. Dérive des données et ré-entraînement</span></li>
+    <li><span>10. Interface web ARGUS-X</span></li>
+    <li><span>11. Tests, performances et ressources</span></li>
+    <li><span>12. Limites et perspectives</span></li>
+    <li><span>Conclusion · Références · Annexes</span></li>
+  </ol>
+</section>
+
+<!-- ======================= RÉSUMÉ ======================= -->
+<h1 class="ch"><span class="chn">&nbsp;</span><span class="cht">Résumé</span></h1>
+<p>Ce rapport présente ARGUS-X, une plateforme locale de maintenance prédictive qui estime en temps réel la durée de vie résiduelle (Remaining Useful Life, RUL) de moteurs d'avion de type turbofan. Le projet répond au sujet D1 des mini-projets IoT &amp; Cloud de la filière TDIA2 : rejouer le jeu de données NASA C-MAPSS comme un flux de capteurs, l'acheminer dans Kafka, entraîner et comparer deux modèles de RUL, les versionner dans MLflow, servir le meilleur modèle avec FastAPI, afficher la RUL de chaque moteur dans Grafana, puis surveiller la dérive des données avec Evidently et déclencher un ré-entraînement.</p>
+<p>Toute la chaîne fonctionne sur un ordinateur portable avec un seul fichier <code>docker-compose.yml</code> (neuf services, aucun cloud payant). Les données passent par Mosquitto (TLS et ACL), Node-RED (validation en bordure), FastAPI, Kafka en mode KRaft, un consommateur à fenêtre glissante, InfluxDB et Grafana.</p>
+<p>Deux familles de modèles ont été comparées sur le sous-ensemble FD001 avec un protocole strict (validation croisée par moteur, jeu de test officiel lu une seule fois). Le modèle retenu, un ensemble XGBoost à 5 plis, obtient un <b>RMSE de 10,79 cycles</b> et un <b>score NASA de 168,8</b> sur le test officiel. C'est mieux que les deux références publiées utilisées pour la comparaison (CNN de Li et al. : 12,61 ; LSTM de Zheng et al. : 16,14). Le meilleur LSTM (ensemble de 20 modèles) atteint 11,81 cycles. La détection de dérive calibrée ne donne aucune fausse alarme sur des données propres et détecte les quatre types de dérive simulés. La porte de promotion n'accepte un nouveau modèle que s'il est meilleur sur les données propres et sur les données décalées.</p>
+<div class="kpis">
+<div><b>10,79</b><span>RMSE du champion XGBoost (cycles) sur le test officiel</span></div>
+<div><b>168,8</b><span>score NASA PHM08, contre 273,7 pour la référence CNN</span></div>
+<div><b>0 / 20</b><span>fausse alarme de dérive sur fenêtres propres ; 20/20 détections</span></div>
+<div><b>3,63 GiB</b><span>pic mémoire des 9 services pendant le rejeu complet</span></div>
+</div>
+<p class="kw"><b>Mots-clés :</b> maintenance prédictive, RUL, C-MAPSS, IoT, MQTT, Kafka, MLOps, MLflow, XGBoost, LSTM, dérive de données, Grafana.</p>
+
+<!-- ======================= 1 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 1</span><span class="chbig">01</span><span class="cht">Introduction et contexte</span></h1>
+<h2>1.1 Problématique</h2>
+<p>Dans l'aéronautique, un moteur se dégrade un peu à chaque vol (un cycle = un décollage et un atterrissage). La maintenance classique est soit corrective (on répare après la panne), soit préventive à intervalle fixe (on remplace des pièces encore bonnes). Les deux coûtent cher : la première met la sécurité en danger, la seconde immobilise l'avion trop souvent.</p>
+<p>La maintenance prédictive utilise les mesures des capteurs pour estimer combien de cycles il reste avant la panne. Avec cette information, on peut planifier l'intervention au bon moment. La difficulté principale est la direction de l'erreur : <b>prédire trop de cycles restants est dangereux</b>, car l'intervention arrive après la panne. Prédire trop peu coûte seulement une maintenance un peu trop tôt.</p>
+
+<h2>1.2 Objectifs du sujet D1</h2>
+<table>
+<tr><th>#</th><th>Exigence du sujet</th><th>Réalisation dans ARGUS-X</th></tr>
+<tr><td>1</td><td>Rejouer C-MAPSS comme un flux de capteurs MQTT puis l'acheminer dans Kafka (mode KRaft)</td><td>Simulateur Python → Mosquitto (TLS, ACL) → Node-RED → FastAPI → Kafka 3.9 KRaft, topic <code>turbofan-telemetry</code> à 3 partitions, clé <code>engine_id</code></td></tr>
+<tr><td>2</td><td>Entraîner et comparer deux modèles de RUL (gradient boosting, LSTM ou CNN 1D) et les versionner dans MLflow</td><td>Ensemble XGBoost 5 plis et LSTM v7 (ensemble 20 modèles), plus trois variantes archivées ; tous suivis dans MLflow, champion avec l'alias <code>@production</code></td></tr>
+<tr><td>3</td><td>Servir le meilleur modèle via FastAPI et afficher la RUL de chaque moteur dans Grafana</td><td>FastAPI charge <code>models:/fd001_rul_champion@production</code> ; trois tableaux de bord Grafana générés par script ; alertes pour les moteurs critiques</td></tr>
+<tr><td>4</td><td>Surveiller la dérive avec Evidently et déclencher un ré-entraînement</td><td>Service <code>drift-monitor</code> (distance de Wasserstein normalisée, calibrée), ré-entraînement automatique et porte de promotion à double condition</td></tr>
+<tr><td>—</td><td>Objectif chiffré : RMSE sur FD001 comparé à une référence publiée</td><td>RMSE 10,79 contre 12,61 (Li et al., 2018) et 16,14 (Zheng et al., 2017)</td></tr>
+<tr><td>—</td><td>Défi : fenêtrage des séries, normalisation par régime, ordre et retard des messages</td><td>Tampon <code>EngineRollingBuffer</code> par temps d'événement ; normaliseur par régime (K-Means) ; dédoublonnage et rejet des retards excessifs</td></tr>
+</table>
+
+<h2>1.3 Contraintes du projet</h2>
+<p>Les consignes communes des mini-projets imposent :</p>
+<ul>
+<li>des capteurs simulés ;</li>
+<li>aucun cloud payant ni carte bancaire : le « cloud » est reproduit en local avec Docker Compose ;</li>
+<li>uniquement des outils libres ou gratuits ;</li>
+<li>une machine de 8 à 16 Go de RAM ;</li>
+<li>un socle commun : Mosquitto, Node-RED, une base de séries temporelles et Grafana, auquel chaque groupe ajoute la couche propre à son sujet.</li>
+</ul>
+<p>Pour ARGUS-X, cette couche contient Kafka, MLflow, FastAPI, les modèles et la surveillance de dérive.</p>
+
+<!-- ======================= 2 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 2</span><span class="chbig">02</span><span class="cht">Le jeu de données NASA C-MAPSS FD001</span></h1>
+<h2>2.1 Description</h2>
+<p>C-MAPSS (Commercial Modular Aero-Propulsion System Simulation) est un jeu de données publié par la NASA. Il simule la dégradation de moteurs turbofan jusqu'à la panne. Le sous-ensemble FD001 contient une seule condition de vol (niveau de la mer) et un seul mode de panne : la dégradation du compresseur haute pression (HPC).</p>
+<table>
+<tr><th>Fichier</th><th>Contenu</th><th class="n">Moteurs</th><th class="n">Lignes</th></tr>
+<tr><td><code>train_FD001.txt</code></td><td>Trajectoires complètes, du début de vie jusqu'à la panne</td><td class="n">100</td><td class="n">20 631</td></tr>
+<tr><td><code>test_FD001.txt</code></td><td>Trajectoires coupées avant la panne</td><td class="n">100</td><td class="n">13 096</td></tr>
+<tr><td><code>RUL_FD001.txt</code></td><td>RUL réelle à la dernière ligne de chaque moteur de test</td><td class="n">100</td><td class="n">100</td></tr>
+</table>
+<p>Chaque ligne contient 26 colonnes : l'identifiant du moteur, le numéro de cycle, 3 réglages opérationnels (<code>setting_1..3</code>) et 21 capteurs (<code>s1..s21</code>) : températures, pressions, vitesses de rotation, débits, etc.</p>
+
+<h2>2.2 Analyse exploratoire</h2>
+<p>Les 100 moteurs d'entraînement ont des durées de vie très différentes : de 128 à 362 cycles, avec une moyenne d'environ 206 cycles (figure 1). Un modèle ne peut donc pas simplement apprendre une durée moyenne. Il doit lire l'état du moteur dans les capteurs.</p>
+<figure><img class="nb" src="figures/01_lifetimes.png" style="width:78%"><figcaption><b>Figure 1</b> — Distribution des durées de vie des 100 moteurs d'entraînement.</figcaption></figure>
+<p>La figure 2 montre six capteurs en fonction de la RUL. Les valeurs restent stables en début de vie, puis changent de plus en plus vite à l'approche de la panne (augmentation de s2, s3, s4, s11 ; diminution de s7, s12). Ce comportement justifie une cible de RUL plafonnée (section 2.4) et des variables de tendance (pentes, moyennes glissantes).</p>
+<figure><img class="nb" src="figures/02_sensor_trends.png"><figcaption><b>Figure 2</b> — Évolution de six capteurs avant la panne (gris : moteurs individuels ; rouge : moyenne de la flotte).</figcaption></figure>
+
+<h2>2.3 Sélection des capteurs</h2>
+<p>Sept capteurs (<code>s1, s5, s6, s10, s16, s18, s19</code>) sont constants ou presque sur tout FD001 (figure 3). Ils ne portent aucune information sur l'usure et ont été retirés. Il reste <b>14 capteurs utiles</b>. La matrice de corrélation (figure 4) montre que plusieurs d'entre eux sont fortement liés à la RUL, positivement ou négativement. Elle montre aussi des groupes de capteurs redondants (par exemple s9 et s14, liés à la vitesse du cœur).</p>
+<figure><img class="nb" src="figures/03_sensor_variance.png"><figcaption><b>Figure 3</b> — Écart-type des 21 capteurs (échelle logarithmique) ; en rouge, les capteurs écartés.</figcaption></figure>
+<figure><img class="nb" src="figures/04_correlation.png" style="width:72%"><figcaption><b>Figure 4</b> — Matrice de corrélation des 14 capteurs utiles et de la RUL.</figcaption></figure>
+
+<h2>2.4 Construction de la cible RUL</h2>
+<p>Pour l'entraînement, la RUL d'une ligne vaut <code>dernier cycle du moteur − cycle courant</code>. En début de vie, les capteurs ne montrent encore aucune usure : demander au modèle de distinguer une RUL de 300 d'une RUL de 250 n'a pas de sens physique. On utilise donc une <b>cible linéaire par morceaux</b>, plafonnée à 130 cycles pour XGBoost (125 à 135, choisi par validation croisée, pour le LSTM). L'évaluation officielle utilise toujours la RUL réelle <b>non plafonnée</b> du fichier <code>RUL_FD001.txt</code>.</p>
+<figure><img class="nb" src="figures/05_rul_cap.png" style="width:72%"><figcaption><b>Figure 5</b> — RUL linéaire et RUL plafonnée à 130 cycles pour le moteur 1.</figcaption></figure>
+
+<!-- ======================= 3 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 3</span><span class="chbig">03</span><span class="cht">Architecture du système</span></h1>
+<h2>3.1 Vue d'ensemble</h2>
+<p>L'architecture suit le socle commun imposé (capteurs → broker → traitement → stockage → visualisation) et y ajoute la couche MLOps du sujet D1. La figure 6 présente le chemin complet d'une mesure, du simulateur jusqu'au tableau de bord, ainsi que la boucle de surveillance et de ré-entraînement.</p>
+<figure>
+<svg class="arch" viewBox="0 0 900 430" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#14213D"/></marker></defs>
+  <rect x="5" y="5" width="890" height="420" fill="none" stroke="#b9c0cb" stroke-dasharray="4 3"/>
+  <text x="18" y="24" fill="#4a5160" font-size="11">Portable — Docker Compose (9 services)</text>
+  <g stroke="#14213D" fill="#fff" stroke-width="1.1">
+    <rect x="20" y="50" width="130" height="58"/><rect x="190" y="50" width="130" height="58"/><rect x="360" y="50" width="130" height="58"/><rect x="530" y="50" width="130" height="58"/><rect x="720" y="50" width="160" height="58"/>
+    <rect x="530" y="170" width="130" height="58"/><rect x="720" y="170" width="160" height="58"/><rect x="360" y="170" width="130" height="58"/>
+    <rect x="720" y="290" width="160" height="58"/><rect x="530" y="290" width="130" height="58"/><rect x="360" y="290" width="130" height="58"/>
+  </g>
+  <g fill="#14213D" text-anchor="middle">
+    <text x="85" y="75" font-weight="600">Simulateur</text><text x="85" y="93" font-size="10.5" fill="#4a5160">rejeu FD001 (Python)</text>
+    <text x="255" y="75" font-weight="600">Mosquitto</text><text x="255" y="93" font-size="10.5" fill="#4a5160">MQTT · TLS 8883 · ACL</text>
+    <text x="425" y="75" font-weight="600">Node-RED</text><text x="425" y="93" font-size="10.5" fill="#4a5160">validation des bornes</text>
+    <text x="595" y="75" font-weight="600">FastAPI</text><text x="595" y="93" font-size="10.5" fill="#4a5160">/telemetry/publish</text>
+    <text x="800" y="75" font-weight="600">Kafka (KRaft)</text><text x="800" y="93" font-size="10.5" fill="#4a5160">turbofan-telemetry · 3 part.</text>
+    <text x="800" y="195" font-weight="600">Consommateur</text><text x="800" y="213" font-size="10.5" fill="#4a5160">fenêtre glissante · SQLite</text>
+    <text x="595" y="195" font-weight="600">FastAPI /predict</text><text x="595" y="213" font-size="10.5" fill="#4a5160">modèle @production</text>
+    <text x="425" y="195" font-weight="600">MLflow</text><text x="425" y="213" font-size="10.5" fill="#4a5160">suivi · registre</text>
+    <text x="800" y="315" font-weight="600">InfluxDB 2</text><text x="800" y="333" font-size="10.5" fill="#4a5160">RUL · capteurs · dérive</text>
+    <text x="595" y="315" font-weight="600">Grafana</text><text x="595" y="333" font-size="10.5" fill="#4a5160">tableaux de bord · alertes</text>
+    <text x="425" y="315" font-weight="600">drift-monitor</text><text x="425" y="333" font-size="10.5" fill="#4a5160">Evidently · ré-entraînement</text>
+  </g>
+  <g stroke="#14213D" stroke-width="1.2" fill="none" marker-end="url(#a)">
+    <path d="M150 79 H188"/><path d="M320 79 H358"/><path d="M490 79 H528"/><path d="M660 79 H718"/>
+    <path d="M800 108 V168"/><path d="M720 199 H662"/><path d="M800 228 V288"/><path d="M720 319 H662"/>
+    <path d="M490 199 H528"/><path d="M720 340 C640 390 520 390 492 340"/><path d="M425 290 V230"/>
+    <path d="M595 290 V230" stroke-dasharray="4 3"/>
+  </g>
+  <g fill="#4a5160" font-size="10">
+    <text x="153" y="72">turbofan/raw/+</text><text x="666" y="72">clé engine_id</text>
+    <text x="808" y="140">consomme</text><text x="666" y="192">RUL ± incertitude</text><text x="808" y="262">écrit</text>
+    <text x="436" y="262">candidat</text><text x="497" y="192">charge</text><text x="603" y="262">alerte POST /alerts</text>
+    <text x="540" y="398">fenêtre live vs référence</text>
+  </g>
+  <text x="18" y="410" fill="#4a5160" font-size="10.5">Interface ARGUS-X (Three.js) servie par FastAPI sur le port 8000 · Grafana 3000 · MLflow 5000 · Node-RED 1881</text>
+</svg>
+<figcaption><b>Figure 6</b> — Architecture d'ARGUS-X : chemin des données (haut), inférence et stockage (milieu), supervision et boucle de ré-entraînement (bas).</figcaption>
+</figure>
+
+<h2>3.2 Services Docker Compose</h2>
+<table>
+<tr><th>Service</th><th>Image / technologie</th><th>Rôle</th><th class="n">Limite mémoire</th></tr>
+<tr><td>mosquitto</td><td>eclipse-mosquitto:2</td><td>Broker MQTT, écoute TLS uniquement, authentification et ACL par utilisateur</td><td class="n">—</td></tr>
+<tr><td>nodered</td><td>nodered/node-red:5.0.10</td><td>Passerelle edge : schéma, valeurs finies, bornes plausibles par capteur, routage vers FastAPI</td><td class="n">plafonnée</td></tr>
+<tr><td>kafka</td><td>apache/kafka:3.9.0 (KRaft)</td><td>Bus d'événements, broker et contrôleur dans un seul nœud, sans ZooKeeper ; heap 512 Mo–1 Go</td><td class="n">plafonnée</td></tr>
+<tr><td>fastapi</td><td>Python 3.11, FastAPI</td><td>Producteur Kafka, inférence, API flotte, alertes, interface web</td><td class="n">plafonnée</td></tr>
+<tr><td>consumer</td><td>Python, kafka-python</td><td>Fenêtrage par moteur, appel à l'inférence, écriture InfluxDB, commit manuel</td><td class="n">plafonnée</td></tr>
+<tr><td>influxdb</td><td>influxdb:2.7</td><td>Base de séries temporelles (RUL, capteurs, métriques de dérive)</td><td class="n">plafonnée</td></tr>
+<tr><td>grafana</td><td>grafana/grafana:13.3.2</td><td>Trois tableaux de bord provisionnés, règles d'alerte</td><td class="n">plafonnée</td></tr>
+<tr><td>mlflow</td><td>ghcr.io/mlflow/mlflow:v3.18.0</td><td>Suivi des expériences et registre de modèles (1 worker)</td><td class="n">plafonnée</td></tr>
+<tr><td>drift-monitor</td><td>Python, Evidently</td><td>Détection périodique de la dérive et déclenchement du ré-entraînement</td><td class="n">768 Mo</td></tr>
+</table>
+<p class="caption-t">Tableau — Les neuf services ; la somme des limites <code>mem_limit</code> vaut 7,75 GiB.</p>
+
+<h2>3.3 Flux d'une mesure</h2>
+<ol>
+<li>Le simulateur lit une ligne de <code>test_FD001.txt</code> et la publie en JSON sur <code>turbofan/raw/&lt;engine_id&gt;</code> via MQTT sur TLS.</li>
+<li>Node-RED vérifie le schéma, rejette les valeurs non finies et hors bornes (sujet <code>turbofan/rejected</code>) et transmet les mesures valides à FastAPI.</li>
+<li>FastAPI publie l'événement dans Kafka avec la clé <code>engine_id</code>. Toutes les mesures d'un même moteur vont donc dans la même partition.</li>
+<li>Le consommateur range l'événement dans la fenêtre du moteur selon son numéro de cycle, construit les variables, demande la prédiction et écrit le résultat dans InfluxDB.</li>
+<li>Grafana lit InfluxDB toutes les 5 secondes. Une règle d'alerte se déclenche quand la RUL passe sous 20 cycles.</li>
+</ol>
+
+<div class="callout"><b class="t">Node-RED en bordure</b>Le flux « FD001 MQTT to Kafka » s'abonne à <code>turbofan/raw/+</code>, analyse le JSON, vérifie le schéma et les bornes, puis publie les mesures valides vers FastAPI. Les mesures rejetées et les erreurs d'analyse partent sur des branches séparées.</div>
+<figure><img src="screens/ui_nodered_flow.png" style="width:100%"><figcaption><b>Figure 6b</b> — Flux Node-RED réel : réception MQTT, validation, publication Kafka et branches de rejet.</figcaption></figure>
+<p>InfluxDB 2.7 stocke les séries dans le bucket du projet. Les mesures <code>rul</code>, <code>sensors</code> et <code>drift</code> portent les étiquettes <code>engine_id</code>, <code>dataset</code> et <code>status</code>, ce qui permet à Grafana de filtrer par moteur et par état. Des jetons séparés sont utilisés pour la lecture (Grafana) et l'écriture (consommateur, drift-monitor).</p>
+<h2>3.4 Sécurité du broker</h2>
+<p>Mosquitto n'ouvre qu'un écouteur TLS sur le port 8883, avec <code>allow_anonymous false</code>. Le certificat serveur est signé par une autorité de certification locale créée par <code>make_certs.sh</code>. Les mots de passe viennent du fichier <code>.env</code>, qui n'est jamais versionné. Les droits sont donnés par utilisateur :</p>
+<table>
+<tr><th>Utilisateur</th><th>Écriture</th><th>Lecture</th></tr>
+<tr><td>replay</td><td><code>turbofan/raw/#</code></td><td>—</td></tr>
+<tr><td>nodered</td><td><code>turbofan/clean/#</code>, <code>turbofan/rejected/#</code></td><td><code>turbofan/raw/#</code></td></tr>
+<tr><td>health</td><td><code>health/check</code></td><td>—</td></tr>
+</table>
+<p>Des tests d'intégration vérifient que les connexions anonymes, sans TLS ou hors ACL sont refusées.</p>
+<p>Les bornes de Node-RED sont calculées uniquement sur <code>train_FD001.txt</code> : [min − étendue, max + étendue] pour chaque capteur. Elles rejettent les valeurs impossibles (par exemple <code>s4 = 9999</code>). Elles ne rejettent aucune ligne du test propre ni des flux en dérive de +2,5σ et +4σ, pour que la vraie dérive arrive bien jusqu'à Evidently.</p>
+
+<!-- ======================= 4 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 4</span><span class="chbig">04</span><span class="cht">Traitement du flux : fenêtrage, ordre et retard</span></h1>
+<p>Le sujet désigne explicitement comme défi l'ordre et le retard des messages. Dans un vrai réseau, une mesure peut arriver en double, en retard ou dans le désordre. Le module <code>streaming/windowing.py</code> contient la classe <code>EngineRollingBuffer</code>, qui garde pour chaque moteur un tampon trié selon le <b>temps d'événement</b> (le numéro de cycle) et non selon l'heure d'arrivée.</p>
+<ul>
+<li><b>Doublon</b> : un cycle déjà présent est ignoré (compteur <code>duplicates_ignored</code>).</li>
+<li><b>Désordre</b> : un cycle en retard mais encore dans la fenêtre est inséré à sa place (<code>out_of_order_fixed</code>).</li>
+<li><b>Trop en retard</b> : un cycle plus ancien que <code>max_cycle − LATE_HORIZON</code> est rejeté (<code>late_dropped</code>).</li>
+<li><b>Latence</b> : le décalage entre l'heure d'événement et l'heure de traitement est mesuré (<code>event_lag_s</code>).</li>
+</ul>
+<p>Le tableau suivant est une trace réelle produite par la classe (fenêtre de 6 cycles, horizon de retard de 5) :</p>
+<table>
+<tr><th class="n">Étape</th><th>Arrivée</th><th>Action</th><th>Tampon trié</th><th>Fenêtre émise</th></tr>
+<tr><td class="n">1–3</td><td>cycles 1, 2, 3</td><td>acceptés dans l'ordre</td><td>[1, 2, 3]</td><td>oui (complétée)</td></tr>
+<tr><td class="n">4</td><td>cycle 5</td><td>accepté</td><td>[1, 2, 3, 5]</td><td>oui (complétée)</td></tr>
+<tr><td class="n">5</td><td>cycle 4</td><td>désordre corrigé</td><td>[1, 2, 3, 4, 5]</td><td>oui (complétée)</td></tr>
+<tr><td class="n">6</td><td>cycle 5</td><td>doublon ignoré</td><td>[1, 2, 3, 4, 5]</td><td>non</td></tr>
+<tr><td class="n">7–9</td><td>cycles 6, 7, 9</td><td>acceptés</td><td>[3, 4, 5, 6, 7, 9]</td><td>oui</td></tr>
+<tr><td class="n">10</td><td>cycle 8</td><td>désordre corrigé</td><td>[4, 5, 6, 7, 8, 9]</td><td>oui</td></tr>
+<tr><td class="n">11</td><td>cycle 2</td><td>rejeté (trop en retard)</td><td>[4, 5, 6, 7, 8, 9]</td><td>non</td></tr>
+<tr><td class="n">12</td><td>cycle 10</td><td>accepté</td><td>[5, 6, 7, 8, 9, 10]</td><td>oui</td></tr>
+</table>
+<p class="caption-t">Tableau — Trace du tampon pour le moteur 31 : 12 messages reçus, 8 fenêtres émises, 2 corrections d'ordre, 1 doublon, 1 rejet.</p>
+<p><b>Aucune perte de message.</b> Le consommateur désactive le commit automatique de Kafka. Il enregistre l'historique de chaque moteur dans SQLite et ne valide l'offset Kafka qu'après le succès de l'inférence et de l'écriture dans InfluxDB. En cas d'échec, il s'arrête et Kafka redélivre le message (livraison « au moins une fois »). Les doublons créés par cette redélivrance sont ensuite éliminés par le tampon. En production, la fenêtre fait 40 cycles et l'horizon de retard 400 cycles.</p>
+<p>Le simulateur peut injecter ces défauts en direct (options <code>--shuffle-window</code>, <code>--delay-prob</code>, <code>--duplicate-prob</code>, <code>--outlier-prob</code>) pour en faire la démonstration.</p>
+
+<!-- ======================= 5 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 5</span><span class="chbig">05</span><span class="cht">Modélisation de la RUL</span></h1>
+<h2>5.1 Prétraitement commun</h2>
+<ul>
+<li><b>Normalisation par régime de fonctionnement</b> (<code>RegimeNormalizer</code>) : les réglages <code>setting_1..3</code> sont regroupés par K-Means, puis un normaliseur est appris par régime, uniquement sur les moteurs d'entraînement de chaque pli. FD001 n'a qu'un régime (k = 1). Le même code gère FD002 et FD004 (k = 6).</li>
+<li><b>Découpage par moteur</b> : un moteur est entièrement dans l'entraînement ou entièrement dans la validation. Le découpage est enregistré (<code>data/splits/fd001_seed42.json</code>) pour être reproductible.</li>
+<li><b>Variables causales</b> : les moyennes, pentes et écarts glissants n'utilisent que les cycles passés du même moteur. Aucune information future n'est utilisée.</li>
+</ul>
+
+<h2>5.2 Modèle 1 : ensemble XGBoost</h2>
+<p>Les variables temporelles sont calculées à la main : moyennes glissantes, pentes, différences, moyennes exponentielles (EMA) et écart à la moyenne historique du moteur (<code>rel_hist_mean</code>). Un modèle de gradient boosting est ensuite entraîné sur ce tableau. Les hyperparamètres ont été cherchés par validation croisée imbriquée (étude Optuna par pli externe). Le modèle final moyenne les 5 modèles des 5 plis. La dispersion de ces 5 prédictions donne un intervalle d'incertitude : moyenne ± 1,645σ.</p>
+<figure><img class="nb" src="figures/10_feature_importance.png" style="width:80%"><figcaption><b>Figure 7</b> — Les 15 variables les plus importantes de l'ensemble XGBoost. Les écarts à la moyenne historique des capteurs s4 et s11 dominent.</figcaption></figure>
+
+<h2>5.3 Modèle 2 : réseau LSTM</h2>
+<p>Le LSTM lit directement des séquences de cycles normalisés. Plusieurs versions ont été testées :</p>
+<ul>
+<li>un LSTM nested sur CPU avec un budget réduit (8 époques) ;</li>
+<li>une architecture Conv1D + BiLSTM + attention (v6) ;</li>
+<li>la version finale v7, entraînée sur GPU avec une recherche Optuna de 60 essais et une validation croisée externe à 5 plis. Le plafond de RUL (125 à 135) et la longueur de fenêtre font partie de la recherche.</li>
+</ul>
+<p>La v7 produit deux variantes : un ensemble des 20 modèles de validation croisée (CV20) et un ré-entraînement sur toutes les données avec 4 graines.</p>
+
+<h2>5.4 Protocole d'évaluation</h2>
+<ul>
+<li><b>Test officiel lu une seule fois</b> : la dernière ligne de chaque moteur de test est comparée à <code>RUL_FD001.txt</code> en joignant sur l'identifiant du moteur. Le test ne sert jamais à choisir des hyperparamètres.</li>
+<li><b>Métriques</b> :
+  <ul>
+  <li>RMSE et MAE, en cycles ;</li>
+  <li>score asymétrique NASA PHM08, qui pénalise exponentiellement plus les prédictions trop optimistes ;</li>
+  <li>taux de surestimation : part des moteurs pour lesquels la prédiction est supérieure à la réalité.</li>
+  </ul></li>
+<li><b>Transparence</b> : pour le LSTM v7, les deux variantes ont été évaluées une fois. La variante CV20 est rapportée, et la variante ré-entraînée est publiée aussi. Le fichier <code>protocol.json</code> verrouille désormais la variante à rapporter <i>avant</i> l'évaluation.</li>
+</ul>
+
+<!-- ======================= 6 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 6</span><span class="chbig">06</span><span class="cht">Résultats et comparaison des modèles</span></h1>
+<h2>6.1 Résultats sur le test officiel FD001</h2>
+<table>
+<tr><th>Modèle</th><th class="n">Plafond</th><th class="n">RMSE</th><th class="n">MAE</th><th class="n">Score NASA</th><th class="n">Surestimation</th></tr>
+<tr class="best"><td>XGBoost, ensemble 5 plis (champion, <code>@production</code>)</td><td class="n">130</td><td class="n">10,786</td><td class="n">8,204</td><td class="n">168,82</td><td class="n">53,0 %</td></tr>
+<tr><td>LSTM v7, ensemble 20 modèles (CV20)</td><td class="n">130</td><td class="n">11,811</td><td class="n">9,037</td><td class="n">220,51</td><td class="n">54,0 %</td></tr>
+<tr><td>LSTM v7, ré-entraînement complet 4 graines</td><td class="n">130</td><td class="n">17,231</td><td class="n">13,397</td><td class="n">609,64</td><td class="n">80,0 %</td></tr>
+<tr><td>Conv1D-BiLSTM-Attention 5 plis (v6, archivé)</td><td class="n">125</td><td class="n">14,323</td><td class="n">10,836</td><td class="n">305,49</td><td class="n">47,0 %</td></tr>
+<tr><td>LSTM nested CPU (8 époques)</td><td class="n">125</td><td class="n">15,644</td><td class="n">11,637</td><td class="n">319,03</td><td class="n">28,0 %</td></tr>
+<tr><td><i>Référence publiée : Li et al. (2018), CNN profond</i></td><td class="n">125</td><td class="n">12,61</td><td class="n">—</td><td class="n">273,7</td><td class="n">—</td></tr>
+<tr><td><i>Référence publiée : Zheng et al. (2017), LSTM</i></td><td class="n">130</td><td class="n">16,14</td><td class="n">—</td><td class="n">338,0</td><td class="n">—</td></tr>
+</table>
+<p class="caption-t">Tableau — Résultats sur les 100 moteurs du test officiel ; la RUL réelle n'est jamais plafonnée lors de l'évaluation.</p>
+<figure><img class="nb" src="figures/06_model_comparison.png"><figcaption><b>Figure 8</b> — Comparaison du RMSE et du score NASA ; en clair, les références publiées.</figcaption></figure>
+
+<h2>6.2 Analyse des prédictions</h2>
+<p>Les nuages de points de la figure 9 montrent que les deux modèles suivent bien la diagonale pour les petites RUL, c'est-à-dire là où la précision compte le plus. L'écart augmente pour les grandes RUL. C'est l'effet attendu du plafond : au-delà de 130 cycles, le modèle n'essaie pas de distinguer les moteurs encore en bon état.</p>
+<figure><img class="nb" src="figures/07_pred_vs_true.png"><figcaption><b>Figure 9</b> — RUL prédite en fonction de la RUL réelle (ligne pointillée = prédiction parfaite).</figcaption></figure>
+<figure><img class="nb" src="figures/08_per_engine.png"><figcaption><b>Figure 10</b> — RUL par moteur de test, triée par RUL réelle, pour les deux modèles.</figcaption></figure>
+<figure><img class="nb" src="figures/09_residuals.png"><figcaption><b>Figure 11</b> — Distribution des erreurs et erreur en fonction de la RUL réelle.</figcaption></figure>
+
+<h2>6.3 Validation croisée et significativité</h2>
+<p>Sur 5 plis externes avec 10 points de coupe synthétiques par moteur, XGBoost obtient un RMSE de 11,80 et une pénalité NASA moyenne de 2,19, contre 14,06 et 3,00 pour le LSTM de l'étude CPU. L'intervalle bootstrap de la différence de RMSE (LSTM − XGBoost) est [1,47 ; 3,07] cycles. Il ne contient pas zéro : sur ce protocole, l'avantage de XGBoost est significatif.</p>
+
+<h2>6.4 Pourquoi XGBoost gagne sur FD001</h2>
+<p>FD001 ne contient que 100 moteurs d'entraînement. Une fois la dynamique temporelle transformée en variables (pentes, moyennes glissantes, écart à l'historique), un modèle d'arbres boostés fonctionne très bien sur un petit tableau. Un réseau récurrent doit au contraire apprendre ces représentations lui-même, avec peu d'exemples. Le LSTM v7 réduit fortement l'écart (11,81 contre 10,79). La variante ré-entraînée sans arrêt précoce devient trop optimiste (80 % de surestimation, biais de +9 cycles), ce qui montre l'importance du protocole.</p>
+
+<h2>6.5 Classement opérationnel des moteurs</h2>
+<p>Une seule règle, définie dans <code>config/thresholds.json</code> et appliquée partout (API, consommateur, Grafana, interface), transforme la RUL en état : <b>critique</b> si RUL &lt; 20 (inspecter maintenant), <b>alerte</b> si 20 ≤ RUL &lt; 50 (planifier), <b>normal</b> sinon (surveiller). Si la borne basse de l'intervalle tombe dans une catégorie plus grave, un indicateur « à surveiller (incertitude) » est ajouté.</p>
+<figure><img class="nb" src="figures/11_status.png" style="width:70%"><figcaption><b>Figure 12</b> — Répartition des 100 moteurs de test selon l'état prédit par XGBoost.</figcaption></figure>
+
+<!-- ======================= 7 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 7</span><span class="chbig">07</span><span class="cht">Versionnement et service du modèle</span></h1>
+<h2>7.1 MLflow</h2>
+<p>Chaque entraînement est enregistré dans MLflow avec ses paramètres, ses métriques et ses artefacts. Le modèle champion est enregistré sous le nom <code>fd001_rul_champion</code>, avec l'alias <code>@production</code>. Il est empaqueté comme modèle <i>pyfunc</i> contenant les poids des 5 plis, les normaliseurs et les métadonnées. Le service charge donc toujours un ensemble cohérent, sans décalage entre l'entraînement et la production.</p>
+<figure><img src="screens/mlflow_registry.png"><figcaption><b>Figure 13</b> — Registre de modèles MLflow : le champion et son alias de production.</figcaption></figure>
+
+<p>Le serveur de suivi contient une expérience par famille d'essais : LSTM v7, étude LSTM, dérive, intégration et RUL. Chaque exécution enregistre ses hyperparamètres, ses métriques par pli et ses graphiques.</p>
+<figure><img src="screens/ui_mlflow_experiments.png" style="width:100%"><figcaption><b>Figure 13b</b> — Expériences MLflow du projet (LSTM v7, étude LSTM, dérive, intégration, RUL).</figcaption></figure>
+<h2>7.2 API FastAPI</h2>
+<table>
+<tr><th>Point d'accès</th><th>Rôle</th></tr>
+<tr><td><code>POST /telemetry/publish</code></td><td>Reçoit une mesure validée par Node-RED et la publie dans Kafka</td></tr>
+<tr><td><code>POST /predict</code></td><td>RUL, intervalle [rul_low ; rul_high], état et action ; avec <code>?explain=true</code>, les 3 capteurs les plus influents (TreeSHAP)</td></tr>
+<tr><td><code>GET /api/fleet</code></td><td>Dernière prédiction de chaque moteur (utilisée par l'interface)</td></tr>
+<tr><td><code>GET /api/engine/{id}/history</code></td><td>Historique des prédictions d'un moteur</td></tr>
+<tr><td><code>GET /api/maintenance-plan</code></td><td>Plan de maintenance trié par urgence</td></tr>
+<tr><td><code>GET /api/model-card</code>, <code>/api/drift</code></td><td>Fiche du modèle et dernier état de dérive</td></tr>
+<tr><td><code>POST /alerts</code>, <code>GET /alerts</code></td><td>Webhook des alertes Grafana et liste des alertes actives</td></tr>
+<tr><td><code>POST /reload</code>, <code>GET /health</code></td><td>Recharge du modèle après promotion ; état, version et alias du modèle servi</td></tr>
+</table>
+
+<!-- ======================= 8 ======================= -->
+<figure><img src="screens/ui_fastapi_docs.png" style="width:100%"><figcaption><b>Figure 13c</b> — Documentation OpenAPI générée par FastAPI : tous les points d'accès du service ARGUS-X.</figcaption></figure>
+<h1 class="ch"><span class="chn">Chapitre 8</span><span class="chbig">08</span><span class="cht">Supervision : Grafana et alertes</span></h1>
+<p>Les tableaux de bord sont générés par le script <code>infrastructure/grafana/build_dashboards.py</code> et provisionnés au démarrage. Ils ne sont donc jamais modifiés à la main et restent identiques d'une installation à l'autre.</p>
+<ul>
+<li><b>Santé de la flotte</b> : alertes actives, RUL de chaque moteur, nombre de moteurs par état, évolution de la RUL.</li>
+<li><b>Moteurs critiques</b> : vue détaillée d'un moteur choisi, avec sa RUL, son intervalle, ses capteurs et l'erreur par rapport à la vérité pendant la démonstration.</li>
+<li><b>Diagnostic du pipeline</b> : débit, latence, messages rejetés, compteurs du tampon et métriques de dérive.</li>
+</ul>
+<figure><img src="screens/ui_grafana_fleet.png"><figcaption><b>Figure 14</b> — Tableau de bord Grafana « Santé de la flotte » pendant un rejeu des 100 moteurs.</figcaption></figure>
+<figure><img src="screens/grafana_critical_drilldown.png"><figcaption><b>Figure 15</b> — Vue détaillée d'un moteur critique.</figcaption></figure>
+<figure><img src="screens/ui_grafana_alerting.png" style="width:100%"><figcaption><b>Figure 15b</b> — Règles d'alerte provisionnées dans Grafana (dossier ARGUS-X).</figcaption></figure>
+<p>La règle d'alerte <code>rul-critical</code> se déclenche quand la RUL d'un moteur passe sous 20 cycles. La notification est envoyée au webhook <code>POST /alerts</code> de FastAPI. Les alertes sont visibles à trois endroits : le panneau « Alertes actives » de Grafana, la page <i>Alerting</i> de Grafana et le centre de contrôle de l'interface ARGUS-X.</p>
+
+<!-- ======================= 9 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 9</span><span class="chbig">09</span><span class="cht">Dérive des données et ré-entraînement</span></h1>
+<h2>9.1 Calibration de la détection</h2>
+<p>Une première approche (test KS sur les p-valeurs) comparait des débuts de trajectoires de test à des trajectoires d'entraînement complètes. Elle donnait <b>14 fausses alarmes sur 14</b>. La cause est un biais de référence : un moteur en début de vie ne ressemble pas à la moyenne d'une vie complète.</p>
+<p>La solution, dans <code>monitoring/drift_calibration.py</code>, construit une référence « comme en direct » à partir de débuts de trajectoires tirés de <code>train_FD001.txt</code>. Elle utilise la distance de Wasserstein normalisée d'Evidently, avec un seuil de 0,8 par capteur et une part de capteurs en dérive de 0,3, calibrés sur des fenêtres propres. Résultat : <b>0 fausse alarme sur 20</b> fenêtres propres et <b>20 détections sur 20</b> avec une dérive de +2,5σ.</p>
+
+<h2>9.2 Scénarios de dérive</h2>
+<table>
+<tr><th>Scénario</th><th>Description</th><th>Résultat</th><th class="n">Capteurs en dérive / 14</th><th class="n">Part</th></tr>
+<tr><td>clean</td><td>données de test sans modification</td><td>stable</td><td class="n">0</td><td class="n">0,000</td></tr>
+<tr><td>offset</td><td>décalage fixe de +2,5σ</td><td>dérive détectée</td><td class="n">5</td><td class="n">0,357</td></tr>
+<tr><td>gradual</td><td>rampe progressive de 0 à +3σ</td><td>dérive détectée</td><td class="n">5</td><td class="n">0,357</td></tr>
+<tr><td>noise</td><td>bruit multiplié (variance 3σ)</td><td>dérive détectée</td><td class="n">5</td><td class="n">0,357</td></tr>
+<tr><td>stuck</td><td>capteur bloqué sur une valeur</td><td>dérive détectée</td><td class="n">5</td><td class="n">0,357</td></tr>
+</table>
+<figure><img class="nb" src="figures/14_drift_scenarios.png" style="width:70%"><figcaption><b>Figure 16</b> — Part de capteurs en dérive pour chaque scénario, comparée au seuil de 0,3.</figcaption></figure>
+<figure><img src="screens/evidently_drift.png"><figcaption><b>Figure 17</b> — Rapport Evidently pour le scénario décalé : les capteurs s4, s7, s11, s12 et s15 sont détectés.</figcaption></figure>
+<figure><img src="screens/grafana_drift_drift.png" style="width:78%"><figcaption><b>Figure 18</b> — Diagnostic du pipeline dans Grafana pendant une dérive simulée.</figcaption></figure>
+
+<h2>9.3 Ré-entraînement et porte de promotion</h2>
+<p>Quand <code>dataset_drift = 1</code>, le service <code>drift-monitor</code> lance <code>monitoring/retrain_pipeline.py</code> :</p>
+<ol>
+<li>ré-entraînement de la famille de modèles en production sur des moteurs d'entraînement augmentés par la dérive ;</li>
+<li>enregistrement du candidat dans MLflow ;</li>
+<li>comparaison avec le champion sur des moteurs de validation, en conditions propres <b>et</b> décalées ;</li>
+<li>promotion (<code>@production</code> + <code>POST /reload</code>) <b>seulement</b> si le candidat est meilleur dans les deux cas.</li>
+</ol>
+<p>Une période de refroidissement empêche plusieurs ré-entraînements en chaîne.</p>
+<figure><img class="nb" src="figures/12_retrain_gate.png" style="width:72%"><figcaption><b>Figure 19</b> — Expérience de dérive (entraînement sur les moteurs 1–80, évaluation sur 81–100).</figcaption></figure>
+<p>Dans l'expérience de la figure 19, le candidat améliore fortement les données décalées (RMSE de 31,66 à 16,39). En revanche, il est légèrement moins bon sur les données propres (16,33 à 16,63). <b>La porte a donc refusé la promotion</b>. C'est le comportement voulu : un modèle qui s'adapte à la dérive ne doit pas dégrader le fonctionnement normal.</p>
+
+<!-- ======================= 10 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 10</span><span class="chbig">10</span><span class="cht">Interface web ARGUS-X</span></h1>
+<p>En plus de Grafana, destiné aux techniciens, le projet propose une interface web servie par FastAPI (port 8000) pour présenter le système. C'est une page en 3D (Three.js) que l'on fait défiler comme un récit :</p>
+<ul>
+<li>un Airbus A320 en vol au coucher du soleil ;</li>
+<li>une vue en coupe du moteur, avec le compresseur haute pression mis en évidence ;</li>
+<li>les capteurs utiles, le chemin des données, la comparaison des modèles et la détection de dérive ;</li>
+<li>à la fin, un <b>centre de contrôle</b> plein écran alimenté par l'API en direct.</li>
+</ul>
+<p>Le texte est disponible en français et en anglais, avec un vocabulaire simple.</p>
+<figure><img src="screens/v3_hero.jpg"><figcaption><b>Figure 20</b> — Page d'accueil : la question centrale du projet.</figcaption></figure>
+<figure><img src="screens/r_20a.jpg"><figcaption><b>Figure 21</b> — Vue en coupe du moteur et du compresseur haute pression (zone de la panne étudiée).</figcaption></figure>
+<figure><img src="screens/n_75.jpg"><figcaption><b>Figure 22</b> — Section « Quel modèle prédit le mieux ? » avec la comparaison des modèles.</figcaption></figure>
+<figure><img src="screens/v3_control_room.jpg"><figcaption><b>Figure 23</b> — Centre de contrôle : RUL du moteur choisi, courbe de RUL, carte des 100 moteurs (en rouge les moteurs urgents) et liste des alertes.</figcaption></figure>
+
+<!-- ======================= 11 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 11</span><span class="chbig">11</span><span class="cht">Tests, performances et ressources</span></h1>
+<h2>11.1 Tests automatisés</h2>
+<p>Le projet contient 16 fichiers de tests pytest : <b>68 tests réussis et 1 ignoré</b> (le test de redémarrage complet de Docker, activable par variable d'environnement). Ils couvrent :</p>
+<ul>
+<li>le chargement de C-MAPSS et l'absence de fuite entre moteurs ;</li>
+<li>le fenêtrage, l'ordre et le retard des messages ;</li>
+<li>les bornes de Node-RED ;</li>
+<li>la sécurité MQTT (TLS et ACL) ;</li>
+<li>la chaîne de bout en bout Kafka → InfluxDB ;</li>
+<li>le registre MLflow et l'alias champion ;</li>
+<li>la cohérence des états entre tous les composants ;</li>
+<li>la détection de dérive ;</li>
+<li>la génération des tableaux de bord Grafana.</li>
+</ul>
+<p>Un workflow GitHub Actions exécute les tests unitaires à chaque modification.</p>
+
+<h2>11.2 Ressources mesurées</h2>
+<p>Pendant le rejeu complet des 100 moteurs (13 096 cycles), avec la surveillance de dérive active, le pic mémoire total mesuré avec <code>docker stats</code> est de <b>3,63 GiB</b>. Cela reste nettement sous la limite de 8 à 16 Go des consignes. Toutes les images Docker ont une version fixée.</p>
+<figure><img class="nb" src="figures/13_resources.png" style="width:78%"><figcaption><b>Figure 24</b> — Mémoire utilisée par chaque service pendant le rejeu complet.</figcaption></figure>
+
+<!-- ======================= 12 ======================= -->
+<h1 class="ch"><span class="chn">Chapitre 12</span><span class="chbig">12</span><span class="cht">Limites et perspectives</span></h1>
+<ul>
+<li><b>Un seul sous-ensemble</b> : les résultats concernent FD001 (un régime, un mode de panne). Le code gère plusieurs régimes, mais FD002 à FD004 n'ont pas été évalués.</li>
+<li><b>Surestimation</b> : environ la moitié des prédictions sont un peu optimistes. Le classement utilise la borne basse de l'intervalle pour compenser, mais une fonction de perte asymétrique serait une amélioration.</li>
+<li><b>Données simulées</b> : C-MAPSS est une simulation. De vrais capteurs ajouteraient du bruit, des pannes de capteurs et plusieurs modes de défaillance.</li>
+<li><b>Mise à l'échelle</b> : Kafka tourne sur un seul nœud. Un passage à Kubernetes léger (k3s) avec plusieurs brokers rendrait le système plus robuste.</li>
+<li><b>Références publiées</b> : les scores de Li et al. et Zheng et al. sont repris de la littérature secondaire. Les articles originaux n'ont pas été vérifiés.</li>
+<li><b>Compatibilité</b> : les artefacts contiennent des objets scikit-learn 1.9.1. Pour reproduire les résultats, il faut utiliser l'environnement enregistré ou ré-entraîner.</li>
+</ul>
+
+<h1 class="ch"><span class="chn">&nbsp;</span><span class="cht">Conclusion</span></h1>
+<p>ARGUS-X réalise la chaîne complète demandée par le sujet D1 sur une seule machine et avec des outils gratuits. Le flux de capteurs passe de MQTT à Kafka. Deux familles de modèles sont comparées avec un protocole honnête et versionnées dans MLflow. Le meilleur modèle est servi par FastAPI, et la RUL de chaque moteur s'affiche dans Grafana, avec des alertes. La dérive est surveillée avec Evidently, et un ré-entraînement est déclenché avec une porte de sécurité.</p>
+<p>Le modèle XGBoost retenu obtient un RMSE de 10,79 cycles sur le test officiel, meilleur que les références publiées utilisées. Les défis du sujet ont des solutions vérifiées par des tests :</p>
+<ul>
+<li>fenêtrage des séries ;</li>
+<li>normalisation par régime ;</li>
+<li>ordre et retard des messages.</li>
+</ul>
+<p>Au-delà du score, ce projet nous a appris que, en maintenance prédictive, la direction de l'erreur compte autant que sa taille. Il nous a aussi appris qu'un pipeline MLOps fiable repose sur des règles simples et partagées : un seul fichier de seuils, un seul alias de production et un test officiel lu une seule fois.</p>
+
+<h1 class="ch"><span class="chn">&nbsp;</span><span class="cht">Références</span></h1>
+<ol>
+<li>A. Saxena, K. Goebel, D. Simon, N. Eklund, « Damage Propagation Modeling for Aircraft Engine Run-to-Failure Simulation », <i>International Conference on Prognostics and Health Management (PHM08)</i>, 2008.</li>
+<li>NASA Prognostics Center of Excellence, « Turbofan Engine Degradation Simulation Data Set (C-MAPSS) », NASA Ames Research Center.</li>
+<li>X. Li, Q. Ding, J.-Q. Sun, « Remaining useful life estimation in prognostics using deep convolution neural networks », <i>Reliability Engineering &amp; System Safety</i>, vol. 172, 2018.</li>
+<li>S. Zheng, K. Ristovski, A. Farahat, C. Gupta, « Long Short-Term Memory Network for Remaining Useful Life Estimation », <i>IEEE International Conference on Prognostics and Health Management</i>, 2017.</li>
+<li>T. Chen, C. Guestrin, « XGBoost: A Scalable Tree Boosting System », <i>KDD</i>, 2016.</li>
+<li>S. Hochreiter, J. Schmidhuber, « Long Short-Term Memory », <i>Neural Computation</i>, 9(8), 1997.</li>
+<li>Documentation officielle : Eclipse Mosquitto, Node-RED, Apache Kafka (KRaft), InfluxDB 2, Grafana, MLflow, FastAPI, Evidently.</li>
+<li>Photo de couverture : « Visual inspection of compressor blades » (U.S. Air Force, 2009), domaine public, Wikimedia Commons.</li>
+<li>École Nationale des Sciences Appliquées d'Al Hoceima, <i>Les consignes des mini-projets IoT &amp; Cloud TDIA2</i>, 2026.</li>
+</ol>
+
+<h1 class="ch"><span class="chn">&nbsp;</span><span class="cht">Annexes</span></h1>
+<h2>A. Organisation du dépôt</h2>
+<table>
+<tr><th>Dossier</th><th>Contenu</th></tr>
+<tr><td><code>simulator/</code></td><td>Rejeu MQTT de C-MAPSS avec injection de défauts</td></tr>
+<tr><td><code>infrastructure/</code></td><td>Configuration Mosquitto (TLS, ACL), flux Node-RED, provisionnement et générateur Grafana</td></tr>
+<tr><td><code>streaming/</code></td><td>Consommateur Kafka et tampon de fenêtrage</td></tr>
+<tr><td><code>ml/</code></td><td>Code commun (chargement, normalisation, découpage), XGBoost, LSTM, enregistrement du champion</td></tr>
+<tr><td><code>evaluation/</code></td><td>Comparaison des modèles, tests appariés, tableau des résultats</td></tr>
+<tr><td><code>monitoring/</code></td><td>Calibration et détection de dérive, scénarios, pipeline de ré-entraînement</td></tr>
+<tr><td><code>api/</code></td><td>Service FastAPI</td></tr>
+<tr><td><code>frontend/</code></td><td>Interface web ARGUS-X (Vite, TypeScript, Three.js)</td></tr>
+<tr><td><code>config/</code></td><td>Seuils partagés et identité visuelle</td></tr>
+<tr><td><code>tests/</code></td><td>Suite pytest (68 tests)</td></tr>
+<tr><td><code>scripts/</code></td><td>Démonstration en une commande, rejeu complet, démonstration de dérive, sauvegarde</td></tr>
+<tr><td><code>artifacts/</code>, <code>models/</code></td><td>Résultats et modèles entraînés</td></tr>
+</table>
+<h2>B. Lancer la démonstration</h2>
+<ol>
+<li>Copier <code>.env.example</code> vers <code>.env</code> et définir les mots de passe.</li>
+<li>Placer les fichiers FD001 dans <code>data/</code>.</li>
+<li>Lancer <code>scripts/demo.ps1</code>. Le script crée les certificats, démarre les neuf services, rejoue les moteurs de test, vérifie les alertes et simule une dérive.</li>
+<li>Ouvrir l'interface (port 8000), Grafana (3000), MLflow (5000) et Node-RED (1881).</li>
+</ol>
+</body>
+</html>

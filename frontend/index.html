@@ -115,6 +115,7 @@
       <!-- Scene 1: Right-aligned editorial pull-quote with vertical burgundy rule -->
       <section class="scene scene-1" id="scene-1" data-scene="1">
         <blockquote class="pull-quote">
+          <span class="scene-index" data-i18n="s1Index">01 · POURQUOI</span>
           <h2 data-i18n="s1Title">L'usure à chaque vol</h2>
           <p data-i18n="s1Line1">Un turboréacteur s'use un peu plus à chaque cycle de décollage et d'atterrissage.</p>
           <p class="muted" data-i18n="s1Line2">Réparer trop tard mène à la panne ; trop tôt immobilise inutilement l'appareil.</p>
@@ -124,7 +125,7 @@
       <!-- Scene 2: Bottom-left cutaway caption strip (no box) -->
       <section class="scene scene-2" id="scene-2" data-scene="2">
         <div class="cutaway-caption">
-          <span class="scene-index">02 · COUPE AXIALE</span>
+          <span class="scene-index" data-i18n="s2Index">02 · VUE INTÉRIEURE</span>
           <h2 data-i18n="s2Title">Au cœur du turboréacteur</h2>
           <p data-i18n="s2Desc">L'air traverse la soufflante, les compresseurs basse et haute pression, la chambre de combustion, les turbines puis la tuyère.</p>
         </div>
@@ -133,7 +134,7 @@
       <!-- Scene 3: Left-aligned specification ledger (hairline rules, no rounded card) -->
       <section class="scene scene-3" id="scene-3" data-scene="3">
         <div class="spec-sheet">
-          <span class="scene-index accent">03 · ZONE CRITIQUE</span>
+          <span class="scene-index accent" data-i18n="s3Index">03 · LA PIÈCE SURVEILLÉE</span>
           <h2 class="accent-heading" data-i18n="s3Title">Compresseur Haute Pression</h2>
           <dl class="ledger">
             <div class="ledger-row"><dt data-i18n="s3k1">Jeu de données</dt><dd>NASA C-MAPSS FD001</dd></div>
@@ -149,6 +150,7 @@
         <div class="sensor-spread">
           <div class="big-stat" aria-label="14 sur 21">14<span class="big-stat-denom">/21</span></div>
           <div class="sensor-copy">
+            <span class="scene-index" data-i18n="s4Index">04 · LES CAPTEURS</span>
             <h2 data-i18n="s4Title">Capteurs informatifs retenus</h2>
             <p data-i18n="s4Desc">Sept capteurs restent constants sur FD001 ; les quatorze autres révèlent la hausse des températures et la dérive des pressions.</p>
           </div>
@@ -158,6 +160,7 @@
       <!-- Scene 5: Real Animated Pipeline Architecture SVG Diagram (§13.5.1) -->
       <section class="scene scene-5" id="scene-5" data-scene="5">
         <div class="diagram-band">
+          <span class="scene-index" data-i18n="s5Index">05 · LES DONNÉES</span>
           <h2 data-i18n="s5Title">Architecture temps réel locale</h2>
           <div id="pipeline-diagram" class="diagram-slot"></div>
           <p class="diagram-note" data-i18n="s5Desc">Les cycles arrivés en retard ou dans le désordre sont réordonnés par cycle physique avant prédiction.</p>
@@ -167,6 +170,7 @@
       <!-- Scene 6: Real Model Comparison SVG Chart (XGBoost, LSTM v7 GPU, Li, Zheng — NO v6) -->
       <section class="scene scene-6" id="scene-6" data-scene="6">
         <div class="diagram-band">
+          <span class="scene-index" data-i18n="s6Index">06 · LES MODÈLES</span>
           <h2 data-i18n="s6Title">Comparaison des modèles (test FD001)</h2>
           <div id="model-chart" class="diagram-slot"></div>
           <p id="model-meta" class="diagram-note" data-i18n="s6Desc">XGBoost (5-fold, 10,79 cycles RMSE) devance LSTM v7 (GPU) et les références publiées sur les 100 moteurs de test.</p>
@@ -176,56 +180,80 @@
       <!-- Scene 7: Real Drift -> Retraining SVG Diagram hydrated from /api/drift -->
       <section class="scene scene-7" id="scene-7" data-scene="7">
         <div class="diagram-band">
+          <span class="scene-index" data-i18n="s7Index">07 · LA SURVEILLANCE</span>
           <h2 data-i18n="s7Title">Détection de dérive et porte de promotion</h2>
           <div id="drift-diagram" class="diagram-slot"></div>
           <p class="diagram-note" data-i18n="s7Desc">Evidently compare les 14 capteurs en continu ; un candidat réentraîné n'est promu que s'il bat le champion en validation.</p>
         </div>
       </section>
 
-      <!-- Scene 8: Live Engine Telemetry Band with RUL Curve + 20/50 Bands -->
-      <section class="scene scene-8" id="scene-8" data-scene="8">
-        <div class="live-sheet">
-          <div class="live-head">
-            <div>
-              <span class="scene-index" id="api-status-inline">FLOTTE EN DIRECT</span>
-              <h2 data-i18n="s8Title">État du moteur sélectionné</h2>
-            </div>
+      <!-- Scene 8: spacer; the control room below takes over the whole screen -->
+      <section class="scene scene-8" id="scene-8" data-scene="8" aria-label="Flotte en direct"></section>
+    </main>
+
+    <!-- Full-screen control room (revealed by scroll at the end of the story) -->
+    <div id="control-room" class="control-room" aria-live="polite">
+      <div class="cr-frame">
+        <header class="cr-head">
+          <div class="cr-title">
+            <span class="scene-index" id="api-status-inline">FLOTTE EN DIRECT</span>
+            <h2 data-i18n="s8Title">Centre de <em>contrôle</em></h2>
+          </div>
+          <div class="cr-counts" id="cr-counts"></div>
+          <div class="cr-tools">
             <div class="engine-picker">
               <label for="engine-select" data-i18n="engineLabel">Moteur</label>
               <select id="engine-select"></select>
             </div>
+            <div class="cr-clock" id="cr-clock">--:--:--</div>
           </div>
+        </header>
 
-          <div class="live-main">
-            <div class="rul-block">
-              <div class="rul-number" id="live-rul">--</div>
-              <div class="rul-unit" data-i18n="cyclesLeft">cycles restants</div>
-              <div id="live-status" class="status-chip status-muted">--</div>
-              <div id="live-action" class="micro muted"></div>
-            </div>
-            <div class="spark-block">
-              <div class="micro muted" data-i18n="sparkTitle">Courbe RUL prédite avec bandes 20 / 50 cycles</div>
-              <svg id="sparkline" viewBox="0 0 420 140" preserveAspectRatio="xMidYMid meet"></svg>
-            </div>
-          </div>
+        <div class="cr-grid">
+          <section class="cr-cell cr-window" aria-label="Vue 3D">
+            <div class="cr-cell-label"><span data-i18n="crWindow">Vue 3D en direct</span> · <span id="cr-window-engine">#31</span></div>
+            <div class="cr-window-foot" data-i18n="crWindowFoot">Le compresseur prend la couleur de l'état du moteur.</div>
+          </section>
 
-          <div class="live-bottom">
-            <div class="alerts-block">
-              <div class="micro muted" data-i18n="alertsTitle">Dernières alertes Grafana</div>
-              <ul id="alerts-list" class="alerts-list"></ul>
-            </div>
+          <section class="cr-cell cr-readout">
+            <div class="cr-cell-label" data-i18n="crReadout">Moteur choisi</div>
+            <div class="rul-number" id="live-rul">--</div>
+            <div class="rul-unit" data-i18n="cyclesLeft">vols restants</div>
+            <div id="live-status" class="status-chip status-muted">--</div>
+            <div id="live-action" class="cr-action"></div>
+          </section>
+
+          <section class="cr-cell cr-chart">
+            <div class="cr-cell-label" data-i18n="sparkTitle">Vols restants prévus</div>
+            <svg id="sparkline" viewBox="0 0 600 280" preserveAspectRatio="xMidYMid meet"></svg>
+          </section>
+
+          <section class="cr-cell cr-fleet">
+            <div class="cr-cell-label"><span data-i18n="crFleet">Les 100 moteurs</span> <span class="cr-hint" data-i18n="crFleetHint">· cliquez sur un moteur</span></div>
+            <div class="fleet-map" id="fleet-map"></div>
+          </section>
+
+          <section class="cr-cell cr-alerts">
+            <div class="cr-cell-label" data-i18n="alertsTitle">Moteurs urgents</div>
+            <ul id="alerts-list" class="alerts-list"></ul>
             <a id="grafana-link" class="cta-btn" href="http://localhost:3000/d/fleet-health" target="_blank" rel="noopener">
-              <span data-i18n="openGrafana">Ouvrir le tableau de bord Grafana</span>
+              <span data-i18n="openGrafana">Ouvrir le tableau de bord complet</span>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10" /></svg>
             </a>
-          </div>
-
-          <footer class="footer">
-            <div id="brand-footer-team">ARGUS-X · Jihane Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027</div>
-          </footer>
+          </section>
         </div>
-      </section>
-    </main>
+
+        <footer class="cr-foot">
+          <span id="brand-footer-team">ARGUS-X · Jihane Benzerkane · Maroua Arbouni · ENSAH TDIA2 2026/2027</span>
+          <span class="cr-foot-right" data-i18n="crFoot">Données NASA C-MAPSS FD001 · mise à jour en direct</span>
+        </footer>
+      </div>
+    </div>
+
+    <!-- cinematic layers -->
+    <div class="letterbox letterbox--top" aria-hidden="true"></div>
+    <div class="letterbox letterbox--bot" aria-hidden="true"></div>
+    <nav class="chapter-rail" aria-hidden="true"><span id="chapter-num">00</span><i></i><span>08</span></nav>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

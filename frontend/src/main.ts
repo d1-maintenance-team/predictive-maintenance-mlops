@@ -68,11 +68,11 @@ let lastModels: Array<{ key: string; label: string; rmse: number }> = [
 // Initial diagrams render immediately so zero blank boxes exist even before API responds
 function renderAllDiagrams(): void {
   const pipeSlot = document.getElementById("pipeline-diagram");
-  if (pipeSlot) renderPipelineDiagram(pipeSlot);
+  if (pipeSlot) renderPipelineDiagram(pipeSlot, currentLang);
   const modelSlot = document.getElementById("model-chart");
-  if (modelSlot) renderModelChart(modelSlot, lastModels);
+  if (modelSlot) renderModelChart(modelSlot, lastModels, currentLang);
   const driftSlot = document.getElementById("drift-diagram");
-  if (driftSlot) renderDriftDiagram(driftSlot, lastDrift);
+  if (driftSlot) renderDriftDiagram(driftSlot, lastDrift, currentLang);
 }
 
 function rulHex(rul: number | null): number {
@@ -82,8 +82,51 @@ function rulHex(rul: number | null): number {
   return activePalette.healthyHex;
 }
 
+function selectEngine(eid: number): void {
+  selectedEngineId = eid;
+  const sel = document.getElementById("engine-select") as HTMLSelectElement | null;
+  if (sel) sel.value = String(eid);
+  updateHpcFromSelection();
+  void loadEngineHistory(eid);
+}
+
+function statusKey(st: string): "critical" | "warning" | "normal" {
+  const u = st.toUpperCase();
+  return u === "CRITICAL" ? "critical" : u === "WARNING" ? "warning" : "normal";
+}
+
+/** 10 x 10 map of the whole fleet: one cell per engine, coloured by status, click to select. */
+function renderFleetMap(): void {
+  const host = document.getElementById("fleet-map");
+  const counts = document.getElementById("cr-counts");
+  const dict = TRANSLATIONS[currentLang];
+  const rows = Array.from(fleetMap.values()).sort((a, b) => a.engine_id - b.engine_id);
+  if (counts) {
+    const n = { normal: 0, warning: 0, critical: 0 };
+    rows.forEach((r) => (n[statusKey(r.status)] += 1));
+    counts.innerHTML = rows.length
+      ? `<span class="cnt cnt--normal"><b>${n.normal}</b>${dict.cntGood}</span><span class="cnt cnt--warning"><b>${n.warning}</b>${dict.cntPlan}</span><span class="cnt cnt--critical"><b>${n.critical}</b>${dict.cntUrgent}</span>`
+      : "";
+  }
+  if (!host) return;
+  host.innerHTML = rows
+    .map((r) => {
+      const k = statusKey(r.status);
+      const life = Math.max(0, Math.min(1, r.predicted_rul / thresholds.rul_cap));
+      return `<button type="button" class="fm-cell fm-${k}${r.engine_id === selectedEngineId ? " is-selected" : ""}" data-engine-id="${r.engine_id}" style="--life:${life.toFixed(3)}" title="#${r.engine_id} · ${r.predicted_rul.toFixed(1)}"><span>${r.engine_id}</span></button>`;
+    })
+    .join("");
+  host.querySelectorAll<HTMLButtonElement>(".fm-cell").forEach((btn) =>
+    btn.addEventListener("click", () => selectEngine(Number(btn.dataset.engineId)))
+  );
+}
+
 function updateHpcFromSelection(): void {
   const row = fleetMap.get(selectedEngineId) ?? null;
+  document.querySelectorAll(".fm-cell.is-selected").forEach((el) => el.classList.remove("is-selected"));
+  document.querySelector(`.fm-cell[data-engine-id="${selectedEngineId}"]`)?.classList.add("is-selected");
+  const winEl = document.getElementById("cr-window-engine");
+  if (winEl) winEl.textContent = `#${selectedEngineId}`;
   const rul = row ? row.predicted_rul : null;
   if (turbofanRig) turbofanRig.setHpcColor(rulHex(rul));
 
@@ -113,7 +156,7 @@ function updateHpcFromSelection(): void {
   if (unitEl) {
     const ci =
       row.rul_low != null && row.rul_high != null
-        ? ` · IC ${Math.round(row.rul_low)}–${Math.round(row.rul_high)}`
+        ? ` · ${dict.range.replace("{a}", String(Math.round(row.rul_low))).replace("{b}", String(Math.round(row.rul_high)))}`
         : "";
     unitEl.textContent = `${dict.cyclesLeft}${ci}`;
   }
@@ -125,9 +168,14 @@ function updateHpcFromSelection(): void {
   }
   if (actEl) {
     const parts: string[] = [];
-    if (row.recommended_action) parts.push(row.recommended_action);
+    const act = row.recommended_action ?? "";
+    const plan = /plan within (\d+)/.exec(act);
+    if (act === "inspect now") parts.push(dict.actInspect);
+    else if (plan) parts.push(dict.actPlan.replace("{n}", plan[1]));
+    else if (act === "monitor") parts.push(dict.actMonitor);
+    else if (act) parts.push(act);
     parts.push(`cycle ${row.cycle}`);
-    if (row.uncertainty_flag) parts.push(row.uncertainty_flag);
+    if (row.uncertainty_flag) parts.push(dict.uncertain);
     actEl.textContent = parts.join(" · ");
   }
 }
@@ -135,51 +183,58 @@ function updateHpcFromSelection(): void {
 function renderRulCurve(points: Array<{ cycle: number; predicted_rul: number }>): void {
   const svg = document.getElementById("sparkline");
   if (!svg) return;
+  const dict = TRANSLATIONS[currentLang];
+  const w = 600;
+  const h = 280;
   if (!points.length) {
-    svg.innerHTML = `<text x="210" y="72" fill="#5A4B5A" font-size="12" text-anchor="middle">${TRANSLATIONS[currentLang].noData}</text>`;
+    svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" fill="#8FA7BA" font-size="16" text-anchor="middle">${dict.noData}</text>`;
     return;
   }
-  const w = 420;
-  const h = 140;
-  const padL = 34;
-  const padR = 14;
-  const padT = 10;
-  const padB = 22;
+  const padL = 40;
+  const padR = 10;
+  const padT = 12;
+  const padB = 30;
   const minC = points[0].cycle;
   const maxC = Math.max(points[points.length - 1].cycle, minC + 1);
   const maxR = Math.max(thresholds.rul_cap, 130);
   const sx = (c: number) => padL + ((c - minC) / (maxC - minC)) * (w - padL - padR);
   const sy = (r: number) => h - padB - (Math.max(0, Math.min(maxR, r)) / maxR) * (h - padT - padB);
-
   const y0 = sy(0);
   const y20 = sy(thresholds.critical);
   const y50 = sy(thresholds.warning);
-  const y130 = sy(maxR);
-  const poly = points.map((p) => `${sx(p.cycle).toFixed(1)},${sy(p.predicted_rul).toFixed(1)}`).join(" ");
+  const pts = points.map((p) => `${sx(p.cycle).toFixed(1)},${sy(p.predicted_rul).toFixed(1)}`);
   const last = points[points.length - 1];
-  const stroke =
-    last.predicted_rul < thresholds.critical
-      ? "#E3515B"
-      : last.predicted_rul < thresholds.warning
-      ? "#8B2E3D"
-      : "#2F4A72";
-
+  const k = last.predicted_rul < thresholds.critical ? "critical" : last.predicted_rul < thresholds.warning ? "warning" : "normal";
+  const stroke = "#FFFFFF";
+  const URG = "#E5533D";
+  document.body.classList.toggle("rul-urgent", k === "critical");
+  const grid = [0, 25, 50, 75, 100, 125]
+    .filter((v) => v <= maxR)
+    .map((v) => `<line x1="${padL}" x2="${w - padR}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}" stroke="#C8D4E0" stroke-opacity="0.08"/>
+      <text x="${padL - 10}" y="${(sy(v) + 4).toFixed(1)}" text-anchor="end" font-size="13" fill="#8C9AA8">${v}</text>`)
+    .join("");
+  const cx = sx(last.cycle);
+  const cy = sy(last.predicted_rul);
   svg.innerHTML = `
-    <!-- Shaded warning (20..50) and critical (0..20) bands -->
-    <rect x="${padL}" y="${y50.toFixed(1)}" width="${w - padL - padR}" height="${(y20 - y50).toFixed(1)}" fill="#FFE3D6" fill-opacity="0.65" />
-    <rect x="${padL}" y="${y20.toFixed(1)}" width="${w - padL - padR}" height="${(y0 - y20).toFixed(1)}" fill="#FFC6B8" fill-opacity="0.72" />
-    <line x1="${padL}" y1="${y50.toFixed(1)}" x2="${w - padR}" y2="${y50.toFixed(1)}" stroke="#8B2E3D" stroke-width="1" stroke-dasharray="4 3" />
-    <line x1="${padL}" y1="${y20.toFixed(1)}" x2="${w - padR}" y2="${y20.toFixed(1)}" stroke="#E3515B" stroke-width="1.2" stroke-dasharray="4 3" />
-    <line x1="${padL}" y1="${y130.toFixed(1)}" x2="${padL}" y2="${y0.toFixed(1)}" stroke="#2F4A72" stroke-opacity="0.35" />
-    <line x1="${padL}" y1="${y0.toFixed(1)}" x2="${w - padR}" y2="${y0.toFixed(1)}" stroke="#2F4A72" stroke-opacity="0.35" />
-    <text x="${padL - 5}" y="${y130 + 4}" text-anchor="end" font-size="9.5" fill="#5A4B5A">${maxR}</text>
-    <text x="${padL - 5}" y="${y50 + 3}" text-anchor="end" font-size="9.5" font-weight="700" fill="#8B2E3D">50</text>
-    <text x="${padL - 5}" y="${y20 + 3}" text-anchor="end" font-size="9.5" font-weight="700" fill="#E3515B">20</text>
-    <text x="${padL - 5}" y="${y0 + 3}" text-anchor="end" font-size="9.5" fill="#5A4B5A">0</text>
-    <text x="${padL}" y="${h - 5}" font-size="9.5" fill="#5A4B5A">c.${minC}</text>
-    <text x="${w - padR}" y="${h - 5}" text-anchor="end" font-size="9.5" fill="#5A4B5A">c.${maxC}</text>
-    <polyline fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round" points="${poly}" />
-    <circle cx="${sx(last.cycle).toFixed(1)}" cy="${sy(last.predicted_rul).toFixed(1)}" r="4.5" fill="${stroke}" stroke="#FFF7F2" stroke-width="1.5" />
+    <defs>
+      <linearGradient id="rul-area" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${stroke}" stop-opacity="0.10"/>
+        <stop offset="1" stop-color="${stroke}" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    ${grid}
+    <rect x="${padL}" y="${y50.toFixed(1)}" width="${w - padL - padR}" height="${(y20 - y50).toFixed(1)}" fill="#FFFFFF" fill-opacity="0.03"/>
+    <rect x="${padL}" y="${y20.toFixed(1)}" width="${w - padL - padR}" height="${(y0 - y20).toFixed(1)}" fill="${URG}" fill-opacity="0.10"/>
+    <line x1="${padL}" x2="${w - padR}" y1="${y50.toFixed(1)}" y2="${y50.toFixed(1)}" stroke="#8C9AA8" stroke-opacity="0.6" stroke-dasharray="4 4"/>
+    <line x1="${padL}" x2="${w - padR}" y1="${y20.toFixed(1)}" y2="${y20.toFixed(1)}" stroke="${URG}" stroke-opacity="0.8" stroke-dasharray="4 4"/>
+    <text x="${w - padR - 6}" y="${(y50 - 7).toFixed(1)}" text-anchor="end" font-size="13" fill="#8C9AA8">${thresholds.warning} · ${dict.bandPlan}</text>
+    <text x="${w - padR - 6}" y="${(y20 - 7).toFixed(1)}" text-anchor="end" font-size="13" fill="${URG}">${thresholds.critical} · ${dict.bandUrgent}</text>
+    <polygon points="${padL},${y0.toFixed(1)} ${pts.join(" ")} ${cx.toFixed(1)},${y0.toFixed(1)}" fill="url(#rul-area)"/>
+    <polyline class="rul-line" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round" points="${pts.join(" ")}"/>
+    <line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${padT}" y2="${y0.toFixed(1)}" stroke="${stroke}" stroke-opacity="0.35"/>
+    <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="${k === "critical" ? URG : stroke}" stroke="#0A1424" stroke-width="2"/>
+    <text x="${padL}" y="${h - 8}" font-size="13" fill="#8C9AA8">${dict.axisCycle} ${minC}</text>
+    <text x="${w - padR}" y="${h - 8}" text-anchor="end" font-size="13" fill="#8C9AA8">${dict.axisCycle} ${maxC}</text>
   `;
 }
 
@@ -221,7 +276,11 @@ async function hydrateLiveData(): Promise<void> {
         opt.value = String(e.engine_id);
         const row = fleetMap.get(Number(e.engine_id));
         opt.textContent = row
-          ? `#${e.engine_id} — RUL ${row.predicted_rul.toFixed(1)} (${row.status})`
+          ? `#${e.engine_id} — ${row.predicted_rul.toFixed(1)} · ${(() => {
+              const d = TRANSLATIONS[currentLang];
+              const st = row.status.toUpperCase();
+              return (st === "CRITICAL" ? d.statusCritical : st === "WARNING" ? d.statusWarning : d.statusNormal).replace(/^[^A-Za-zÀ-ÿ]+/, "");
+            })()}`
           : `#${e.engine_id}`;
         select.appendChild(opt);
       }
@@ -255,18 +314,13 @@ async function hydrateLiveData(): Promise<void> {
         ul.innerHTML = critEngines
           .map(
             (e) =>
-              `<li><button type="button" class="alert-pick" data-engine-id="${e.engine_id}">Moteur ${e.engine_id} — RUL ${e.predicted_rul.toFixed(1)} — critique</button></li>`
+              `<li><button type="button" class="alert-pick" data-engine-id="${e.engine_id}">${TRANSLATIONS[currentLang].alertItem.replace("{id}", String(e.engine_id)).replace("{rul}", e.predicted_rul.toFixed(1))}</button></li>`
           )
           .join("");
         ul.querySelectorAll<HTMLButtonElement>(".alert-pick").forEach((btn) => {
           btn.addEventListener("click", () => {
             const eid = Number(btn.dataset.engineId);
-            if (!Number.isFinite(eid)) return;
-            selectedEngineId = eid;
-            const sel = document.getElementById("engine-select") as HTMLSelectElement | null;
-            if (sel) sel.value = String(eid);
-            updateHpcFromSelection();
-            void loadEngineHistory(eid);
+            if (Number.isFinite(eid)) selectEngine(eid);
           });
         });
       } else if (alertsRes.ok) {
@@ -281,6 +335,7 @@ async function hydrateLiveData(): Promise<void> {
     }
 
     renderAllDiagrams();
+    renderFleetMap();
     updateHpcFromSelection();
     await loadEngineHistory(selectedEngineId);
   } catch {
@@ -341,6 +396,12 @@ function init3D(): void {
   const sun = new THREE.DirectionalLight(0xffb377, 2.6);
   sun.position.copy(sunDir).multiplyScalar(30);
   scene.add(sun);
+  // night: a cool instrument-panel rim light takes over from the sun
+  const SUN_DUSK = new THREE.Color(0xffb377);
+  const SUN_NIGHT = new THREE.Color(0x6f8fb8);
+  const rim = new THREE.DirectionalLight(0x58d0ff, 0);
+  rim.position.set(6, 4, -10);
+  scene.add(rim);
   const clouds = buildCloudSky(manager);
   renderer.autoClear = false;
 
@@ -464,14 +525,17 @@ function init3D(): void {
     lastY = y;
   }, { passive: true });
 
+  let baseOff: [number, number] = [0, 0];
+  const winTarget = new THREE.Vector3();
   const updateProjection = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (w >= 960) camera.setViewOffset(w, h, -w * 0.14, 0, w, h);
-    else if (w / h < 1) camera.setViewOffset(w, h, -w * 0.5, -h * 0.17, w, h); // portrait: aircraft below the headline
-    else camera.clearViewOffset();
+    if (w >= 960) baseOff = [-w * 0.14, 0];
+    else if (w / h < 1) baseOff = [-w * 0.5, -h * 0.17]; // portrait: aircraft below the headline
+    else baseOff = [0, 0];
+    camera.setViewOffset(w, h, baseOff[0], baseOff[1], w, h);
     camera.updateProjectionMatrix();
     clouds.resize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   };
@@ -493,6 +557,9 @@ function init3D(): void {
   const camPos = new THREE.Vector3();
   const lookAtPos = new THREE.Vector3();
   const clock = new THREE.Clock();
+  let lastNight = -1;
+  let lastTake = -1;
+  let lastChapter = "";
 
   function tick(now: number): void {
     requestAnimationFrame(tick);
@@ -538,7 +605,55 @@ function init3D(): void {
       camera.lookAt(-3.4, 0.6, 1.0);
     }
     camera.updateMatrixWorld();
-    clouds.render(renderer, reduced ? 0 : t, 1.0 + 0.35 * seg(p, 0, 0.3));
+    // control room: pull back and slide the engine into the "live 3D view" window (left cell)
+    const tk = THREE.MathUtils.smoothstep(p, 0.945, 0.995);
+    {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (tk > 0.001 && engineReady) {
+        engine.getWorldPosition(winTarget);
+        camera.position.sub(winTarget).multiplyScalar(1 + 2.5 * tk).add(winTarget);
+        camera.lookAt(winTarget);
+        camera.setViewOffset(w, h, baseOff[0], baseOff[1], w, h);
+        camera.updateMatrixWorld();
+        proj.copy(winTarget).project(camera);
+        const u = (proj.x * 0.5 + 0.5) * w;
+        const ys = (-proj.y * 0.5 + 0.5) * h;
+        const tx = w - 0.175 * w; // canvas is mirrored: window centre is 17.5 % from the left
+        const ty = 0.41 * h;
+        camera.setViewOffset(w, h, baseOff[0] + (u - tx) * tk, baseOff[1] + (ys - ty) * tk, w, h);
+      } else if (camera.view && (camera.view.offsetX !== baseOff[0] || camera.view.offsetY !== baseOff[1])) {
+        camera.setViewOffset(w, h, baseOff[0], baseOff[1], w, h);
+      }
+    }
+    // drift section -> live fleet: sunset turns into a midnight control room
+    const night = THREE.MathUtils.smoothstep(p, 0.86, 0.97);
+    sun.intensity = THREE.MathUtils.lerp(2.6, 0.45, night);
+    sun.color.copy(SUN_DUSK).lerp(SUN_NIGHT, night);
+    rim.intensity = 1.6 * night + 1.4 * tk;
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.55, 0.16, night);
+    // last stretch: the control room takes over the whole screen
+    const take = THREE.MathUtils.smoothstep(p, 0.945, 0.995);
+    if (Math.abs(night - lastNight) > 0.003 || Math.abs(take - lastTake) > 0.003) {
+      lastNight = night;
+      lastTake = take;
+      const root = document.documentElement.style;
+      root.setProperty("--night", night.toFixed(3));
+      root.setProperty("--take", take.toFixed(3));
+      // brief cinematic letterbox while the light changes
+      root.setProperty("--lb", (4 * night * (1 - night) * (1 - take)).toFixed(3));
+      document.body.classList.toggle("is-night", night > 0.5);
+      document.body.classList.toggle("cr-on", take > 0.6);
+      document.body.classList.toggle("cr-vis", take > 0.002);
+    }
+    const chapter = String(Math.min(8, Math.round(p * 8))).padStart(2, "0");
+    if (chapter !== lastChapter) {
+      lastChapter = chapter;
+      const el = document.getElementById("chapter-num");
+      if (el) el.textContent = chapter;
+      document.documentElement.style.setProperty("--chapter", String(Number(chapter) / 8));
+    }
+    clouds.render(renderer, reduced ? 0 : t, 1.0 + 0.35 * seg(p, 0, 0.3) + 0.06 * night, night);
     renderer.clearDepth();
     renderer.render(scene, camera);
 
@@ -573,7 +688,65 @@ function init3D(): void {
   requestAnimationFrame(tick);
 }
 
+// ---------- editorial motion: headings rise word by word, copy follows ----------
+let revealTriggers: ScrollTrigger[] = [];
+function splitWords(el: HTMLElement): void {
+  const nodes = Array.from(el.childNodes);
+  el.textContent = "";
+  const wrap = (n: Node) => {
+    const o = document.createElement("span");
+    o.className = "w";
+    const i = document.createElement("span");
+    i.className = "wi";
+    i.append(n);
+    o.append(i);
+    el.append(o);
+  };
+  for (const n of nodes) {
+    if (n.nodeType === Node.TEXT_NODE) {
+      for (const part of (n.textContent ?? "").split(/(\s+)/)) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) el.append(document.createTextNode(" "));
+        else wrap(document.createTextNode(part));
+      }
+    } else wrap(n.cloneNode(true));
+  }
+}
+function revealHeadings(): void {
+  revealTriggers.forEach((t) => t.kill());
+  revealTriggers = [];
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll<HTMLElement>(".scene h1, .scene h2").forEach((el) => {
+    splitWords(el);
+    const tw = gsap.fromTo(
+      el.querySelectorAll(".wi"),
+      { yPercent: 115, rotate: 4 },
+      { yPercent: 0, rotate: 0, duration: 1.1, ease: "expo.out", stagger: 0.07, paused: true }
+    );
+    revealTriggers.push(
+      ScrollTrigger.create({ trigger: el, start: "top 88%", end: "bottom top", onEnter: () => tw.play(), onEnterBack: () => tw.play(), onLeaveBack: () => tw.reverse() })
+    );
+  });
+  document.querySelectorAll<HTMLElement>(".scene p, .scene .ledger, .scene .diagram-slot, .scene .scroll-cue, .scene .big-stat").forEach((el) => {
+    const tw = gsap.fromTo(el, { y: 28, opacity: 0 }, { y: 0, opacity: 1, duration: 1.0, ease: "power3.out", delay: 0.25, paused: true });
+    revealTriggers.push(
+      ScrollTrigger.create({ trigger: el, start: "top 92%", onEnter: () => tw.play(), onEnterBack: () => tw.play(), onLeaveBack: () => tw.reverse() })
+    );
+  });
+}
+
+function startClock(): void {
+  const el = document.getElementById("cr-clock");
+  const tickClock = () => {
+    if (el) el.textContent = new Date().toLocaleTimeString(currentLang === "fr" ? "fr-FR" : "en-GB", { hour12: false });
+  };
+  tickClock();
+  window.setInterval(tickClock, 1000);
+}
+
 applyLanguage(currentLang);
+revealHeadings();
+startClock();
 renderAllDiagrams();
 document.getElementById("lang-toggle")?.addEventListener("click", () => {
   currentLang = currentLang === "fr" ? "en" : "fr";
@@ -581,7 +754,10 @@ document.getElementById("lang-toggle")?.addEventListener("click", () => {
   if (btn) btn.textContent = currentLang === "fr" ? "EN" : "FR";
   applyLanguage(currentLang);
   renderAllDiagrams();
+  renderFleetMap();
   updateHpcFromSelection();
+  void loadEngineHistory(selectedEngineId);
+  revealHeadings();
 });
 
 init3D();

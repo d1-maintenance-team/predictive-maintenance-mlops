@@ -10,7 +10,7 @@ import * as THREE from "three";
  * The canvas is mirrored with CSS (aircraft flies to the right), so u is pre-flipped here.
  */
 export interface CloudSky {
-  render: (renderer: THREE.WebGLRenderer, t: number, zoom: number) => void;
+  render: (renderer: THREE.WebGLRenderer, t: number, zoom: number, night: number) => void;
   resize: (w: number, h: number) => void;
 }
 
@@ -23,6 +23,8 @@ uniform float uTime;
 uniform float uZoom;
 uniform float uViewAspect;
 uniform float uPlateAspect;
+uniform float uNight;
+uniform vec2 uRes;
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -63,6 +65,23 @@ void main() {
   float d = length((uv - vec2(0.02, 0.47)) * vec2(uPlateAspect, 1.0));
   col += vec3(1.0, 0.62, 0.32) * exp(-d * 5.0) * (0.05 + 0.04 * (0.5 + 0.5 * sin(uTime * 0.6)));
 
+  // dusk -> midnight: the same sky, re-lit as a night flight seen from a control room
+  if (uNight > 0.001) {
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 night = vec3(0.016, 0.035, 0.075) + lum * vec3(0.11, 0.19, 0.33);
+    // stars above the cloud deck
+    vec2 sp = floor(vUv * uRes / 2.0);
+    float st = step(0.9965, hash(sp)) * smoothstep(${HZ}, 1.0, uv.y) * (0.6 + 0.4 * sin(uTime * 1.3 + hash(sp + 3.1) * 40.0));
+    night += vec3(0.75, 0.85, 1.0) * st * 0.7;
+    // fine instrument grid, strongest near the horizon
+    vec2 g = abs(fract(vUv * uRes / 64.0) - 0.5);
+    float grid = (1.0 - smoothstep(0.0, 0.02, min(g.x, g.y))) * 0.05 * (0.4 + 0.6 * exp(-abs(uv.y - ${HZ}) * 6.0));
+    night += vec3(0.35, 0.75, 0.9) * grid;
+    // cool vignette
+    float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
+    night *= mix(0.55, 1.0, vig);
+    col = mix(col, night, uNight);
+  }
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -79,6 +98,8 @@ export function buildCloudSky(manager?: THREE.LoadingManager): CloudSky {
     uZoom: { value: 1 },
     uViewAspect: { value: 16 / 10 },
     uPlateAspect: { value: 2400 / 1443 },
+    uNight: { value: 0 },
+    uRes: { value: new THREE.Vector2(1440, 900) },
   };
   const quad = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
@@ -99,9 +120,11 @@ export function buildCloudSky(manager?: THREE.LoadingManager): CloudSky {
   return {
     resize(w: number, h: number) {
       uniforms.uViewAspect.value = w / Math.max(1, h);
+      uniforms.uRes.value.set(w, h);
     },
-    render(renderer, t, zoom) {
+    render(renderer, t, zoom, night) {
       uniforms.uTime.value = t;
+      uniforms.uNight.value = night;
       uniforms.uZoom.value = zoom;
       const prevCs = renderer.outputColorSpace;
       renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // no re-encoding of the plate
